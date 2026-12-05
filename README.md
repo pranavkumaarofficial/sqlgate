@@ -116,9 +116,9 @@ flowchart TD
 | 2 | Generate candidate queries (Colab GPU) | ⏳ In progress |
 | 2.1 | ↳ Prompt builder and SQL extraction | ✅ Done |
 | 2.2 | ↳ Generator (vLLM, resumable) | ✅ Done |
-| 2.3 | ↳ Colab notebook and 1-question smoke test | ⏳ Notebook ready, waiting for the Colab run |
-| 2.4 | ↳ Pilot run on 100 questions | ⬜ |
-| 2.5 | ↳ Full run on 1,534 questions | ⬜ |
+| 2.3 | ↳ Colab notebook and 1-question smoke test | ✅ Done |
+| 2.4 | ↳ Pilot run on 100 questions | ✅ Done |
+| 2.5 | ↳ Full run on 1,534 questions | ⏳ Next |
 | 3 | Execute candidates, select an answer, label it | ⬜ |
 | 4 | Extract reliability features | ⬜ |
 | 5 | Train and compare classifiers | ⬜ |
@@ -538,11 +538,118 @@ GPU runtime ([setup](#32-colab-gpu-only-needed-for-the-language-model-steps)) an
 **What counts as success:** cell 6 finishes without errors, and cell 7 shows 6 queries, each with
 tokens and log-probabilities, most of them returning 234.
 
+**Known notebook quirk:** `pip install -e .` only takes effect in new Python processes. The
+scripts (cell 6) see the package right away, but the notebook's own session doesn't. Cell 4
+therefore also adds `src/` to `sys.path`. Without it, cell 7 fails with
+`ModuleNotFoundError: No module named 'sqlgate'`.
+
+**Results (2026-12-05, passed ✅):**
+
+| Check | Result |
+|---|---|
+| Environment | vLLM 0.34.0, torch 2.14.0+cu130, Tesla T4. No fallback needed. |
+| GPU memory | 6.45 GiB left for working memory after loading the model: room for ~105,000 tokens at once |
+| Start-up | ~2–3 min per script run (`torch.compile` 27 s, GPU graph capture 17 s, plus loading) |
+| Question 721 | **6/6 queries correct (234)**. 4 identical to the greedy query, plus 2 different correct ways of writing it (a subquery, and a column name without its table prefix). |
+| Parsing | 6/6 clean code blocks, all `finish=stop` (none cut off), 26–31 tokens each |
+| Probabilities | saved for every token. Identical queries got identical scores (mean −0.050), which confirms they are the model's raw probabilities. |
+| Speed | 6 queries in 5.5 s for a single question (not batched, so not representative; see the pilot) |
+
+### Step 2.4 – Pilot on 100 questions
+
+**Why:** before the full run, measure real speed with batching and check on a meaningful sample
+that the queries parse, run, and are about as accurate as expected.
+
+**Run:** notebook cells 1–5 (setup), then **cell 8** (generate) and **cell 9** (report).
+```bash
+python scripts/04_generate_candidates.py --run-name pilot100 --sample 100 \
+    --out-root /content/drive/MyDrive/sqlgate/generations
+```
+
+**The sample:** always the same 100 questions (seed 42): 55 simple / 28 moderate / 17 challenging
+(the full set is 56% / 29% / 15%), from all 11 databases.
+
+**The report (cell 9) shows:**
+
+| Number | Meaning |
+|---|---|
+| time per question, projected full-run time | is the full run feasible in one session? |
+| extraction / finish reasons | does the model follow the format, and is any reply cut off? |
+| execution errors by type | how often generated SQL fails, and how |
+| greedy accuracy | the plain single-query baseline (expected ~45–50%) |
+| majority-of-5 accuracy | the answer SQLGate would select |
+| any-of-5 correct | the best any selector could do |
+| accuracy by agreement (5/5, 4/5, ...) | if this rises with agreement, our main feature carries signal |
+
+**Results (2026-12-05, passed ✅):**
+
+*Speed:* 100 questions in 265 s of generation (4 batches: 100 s, 111 s, 51 s, 4 s), i.e.
+**2.7 s per question**, 157 tokens/s. Projected full run: **~70 min** (+ ~3 min start-up).
+
+*Format:* 595/600 replies were clean code blocks. 5 hit the 512-token limit and were cut off.
+Median query length is 54 tokens.
+
+*Execution:* 99 of 600 queries (17%) failed. Mostly `no_such_column` (80), then
+`no_such_table` (10), `syntax` (6), and one each of `ambiguous_column`, `timeout`, `function`.
+
+*Accuracy* (100 questions, so each number is uncertain by about ±10 points):
+
+| | Accuracy |
+|---|---|
+| Greedy (single temperature-0 query) | **55%** |
+| Majority of 5 samples | 54% |
+| At least one of the 5 correct | 63% |
+| Simple / moderate / challenging (greedy) | 62% / 54% / 35% |
+
+*Agreement vs. correctness* (majority answer):
+
+| Samples agreeing | Questions | Correct |
+|---|---|---|
+| 5/5 | 40 | 78% |
+| 4/5 | 19 | 63% |
+| 3/5 | 15 | 27% |
+| 2/5 | 11 | 64% |
+| 1/5 (all different) | 8 | 0% |
+| 0/5 (none ran) | 7 | 0% |
+
+*What it means:*
+- **Agreement carries a strong signal.** Answers are mostly right when the samples agree and always wrong when they don't. (3/5 vs 2/5 is out of order because each group has only 11–15 questions.)
+- **Agreement alone isn't enough.** Even at 5/5, 22% of answers are wrong: the model makes the same mistake every time. Catching those needs the other feature groups, which is the reason for a classifier.
+- **Labels are balanced** (~55% correct), which is good for training.
+- **Majority voting didn't beat the greedy query** here, but the right answer was among the 5 samples 63% of the time, so a smarter selection has up to ~8 points to gain.
+- **Wrong column names are the most common failure** (80 of 99 errors), a clear target for the repair agent.
+
+*Known issue (fixed for Step 2.5):* the generation finished in ~5 min, but the notebook cell kept
+running for 40+ min: vLLM's background process didn't shut down, which kept the cell's output pipe
+open. Progress was also hidden, because the command's output went through `| tail -20`.
+
+### Step 2.5 – Full run on 1,534 questions
+
+**Why:** this produces the dataset every later step uses. Same settings as the pilot, which worked.
+
+**Fixes made after the pilot:**
+
+| Problem in the pilot | Fix |
+|---|---|
+| Cell kept running after the work was done | The script shuts vLLM down, stops leftover background processes, then exits (`VLLMBackend.close()` + `os._exit(0)` in the script) |
+| No progress visible | The script sets `VLLM_LOGGING_LEVEL=WARNING` and prints progress immediately, so the notebook command needs no `grep`/`tail` |
+| No times in `batches.jsonl` | Each batch now records `finished_at` |
+
+**Run** (notebook cell 10. In a new Colab session, run cells 1–5 first):
+```python
+!pkill -f "[E]ngineCore" || true      # free the GPU if an old vLLM process is still alive
+!python -u scripts/04_generate_candidates.py --run-name full --out-root {DRIVE}/generations
+```
+- Expected: ~70 min of generation + ~3 min model start-up. Progress prints after every 32 questions.
+- If the session disconnects: run cells 1–5 again, then cell 10. It continues where it stopped.
+- Output: `MyDrive/sqlgate/generations/full/` (`meta.json`, `candidates.jsonl`, `batches.jsonl`).
+
+**Check it finished:**
+```python
+!wc -l {DRIVE}/generations/full/candidates.jsonl     # expect 1534
+```
+
 **Results:** *to be filled in after the run.*
-
-### Next: Step 2.4 – Pilot on 100 questions
-
-Coming next, after the smoke test passes.
 
 ---
 

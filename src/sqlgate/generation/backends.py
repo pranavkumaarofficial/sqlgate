@@ -40,6 +40,8 @@ class Backend(Protocol):
 
     def info(self) -> dict[str, Any]: ...
 
+    def close(self) -> None: ...
+
 
 # ---------- real model ----------
 
@@ -50,6 +52,10 @@ class VLLMBackend:
     name = "vllm"
 
     def __init__(self, model: str, max_model_len: int, seed: int = 42, gpu_memory_utilization: float = 0.90):
+        import os
+
+        # vLLM prints hundreds of INFO lines. Keep warnings and errors only (set before vllm is imported).
+        os.environ.setdefault("VLLM_LOGGING_LEVEL", "WARNING")
         from vllm import LLM  # imported here so the package works without vllm installed
 
         self.model = model
@@ -104,6 +110,28 @@ class VLLMBackend:
             "gpu": torch.cuda.get_device_name(0) if torch.cuda.is_available() else None,
         }
 
+    def close(self) -> None:
+        """Shut vLLM down, including its background engine process.
+
+        In the pilot, that process outlived the script and kept the notebook cell running after
+        all work was saved. So: ask vLLM to shut down, then stop any child process still alive.
+        """
+        import multiprocessing
+
+        engine = getattr(self.llm, "llm_engine", None)
+        for obj in (engine, getattr(engine, "engine_core", None)):
+            shutdown = getattr(obj, "shutdown", None)
+            if callable(shutdown):
+                try:
+                    shutdown()
+                except Exception:
+                    pass
+        for child in multiprocessing.active_children():
+            child.terminate()
+            child.join(timeout=10)
+            if child.is_alive():
+                child.kill()
+
 
 # ---------- fake model for tests ----------
 
@@ -136,3 +164,6 @@ class FakeBackend:
 
     def info(self) -> dict[str, Any]:
         return {"backend": self.name, "model": "fake"}
+
+    def close(self) -> None:
+        pass

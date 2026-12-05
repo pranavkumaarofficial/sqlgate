@@ -167,7 +167,8 @@ def generate_run(
         gen_tokens = sum(len(r.tokens) for r in raws)
         with open(out_dir / "batches.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"questions": len(batch), "requests": len(requests), "seconds": round(elapsed, 2),
-                                "generated_tokens": gen_tokens}) + "\n")
+                                "generated_tokens": gen_tokens,
+                                "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}) + "\n")
         done_now = b + len(batch)
         rate = (time.time() - t_run) / done_now
         log(f"  {done_now}/{len(todo)} questions  ({elapsed:.0f}s this batch, {gen_tokens / max(elapsed, 1e-9):.0f} tok/s, "

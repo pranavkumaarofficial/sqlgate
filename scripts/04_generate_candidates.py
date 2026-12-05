@@ -16,6 +16,7 @@ Re-running the same command resumes: questions already in candidates.jsonl are s
 from __future__ import annotations
 
 import argparse
+import os
 import random
 import statistics as st
 import sys
@@ -89,13 +90,24 @@ def main() -> None:
     else:
         from sqlgate.generation.backends import VLLMBackend
 
-        print(f"Loading {gen['model']} with vLLM ...")
+        print(f"Loading {gen['model']} with vLLM (takes 2-3 min) ...", flush=True)
         backend = VLLMBackend(gen["model"], max_model_len=gen["max_model_len"], seed=cfg["seed"])
 
     out_root = Path(args.out_root) if args.out_root else cfg["paths"]["generations"]
-    out_path = generate_run(questions, builder, backend, gen, out_root / args.run_name,
-                            base_seed=cfg["seed"], batch_size=args.batch_size)
-    print(f"Done. Output: {out_path}")
+    try:
+        out_path = generate_run(questions, builder, backend, gen, out_root / args.run_name,
+                                base_seed=cfg["seed"], batch_size=args.batch_size,
+                                log=lambda msg: print(msg, flush=True))
+        print(f"Done. Output: {out_path}", flush=True)
+    finally:
+        backend.close()
+
+    if backend_name == "vllm":
+        # Everything is saved and closed. Exit now instead of waiting on vLLM's own shutdown,
+        # which in the pilot never finished and kept the notebook cell running.
+        sys.stdout.flush()
+        sys.stderr.flush()
+        os._exit(0)
 
 
 if __name__ == "__main__":
