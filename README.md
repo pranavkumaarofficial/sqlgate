@@ -115,8 +115,8 @@ flowchart TD
 | 1.4 | Split questions into 11 folds, one per database | ✅ Done |
 | 2 | Generate candidate queries (Colab GPU) | ⏳ In progress |
 | 2.1 | ↳ Prompt builder and SQL extraction | ✅ Done |
-| 2.2 | ↳ Generator (vLLM, resumable) | ⏳ Next |
-| 2.3 | ↳ Colab notebook and 1-question smoke test | ⬜ |
+| 2.2 | ↳ Generator (vLLM, resumable) | ✅ Done |
+| 2.3 | ↳ Colab notebook and 1-question smoke test | ⏳ Next |
 | 2.4 | ↳ Pilot run on 100 questions | ⬜ |
 | 2.5 | ↳ Full run on 1,534 questions | ⬜ |
 | 3 | Execute candidates, select an answer, label it | ⬜ |
@@ -180,7 +180,7 @@ Run the steps in order. Each one says **why** it exists, **how** to run it, and 
 python scripts/01_download_bird.py       # Step 1.1  data
 python scripts/02_reference_results.py   # Step 1.3  reference answers
 python scripts/03_make_folds.py          # Step 1.4  folds
-python -m pytest -q                      # expect: 71 passed
+python -m pytest -q                      # expect: 77 passed
 ```
 
 ### Step 0 – Project structure
@@ -453,9 +453,67 @@ So `max_model_len: 6144` (longest prompt + 512 for the answer) is enough.
 valid SQL. SQL extraction is tested on 10 reply styles (normal, several blocks, cut off, no block,
 no SQL).
 
-### Next: Step 2.2 – Generator
+**Reproduce the length numbers:** `python scripts/04_generate_candidates.py --dry-run` (downloads only
+Qwen's tokenizer, not the model).
 
-Coming next.
+### Step 2.2 – Generator
+
+**Why:** generation is the one long GPU job (~1,534 × 6 queries). It has to survive Colab disconnects
+without losing work, and every query must be reproducible.
+
+**Run (laptop, no GPU):**
+```bash
+python -m pytest tests/test_generator.py -q                                      # expect: 6 passed
+python scripts/04_generate_candidates.py --dry-run                               # prompt lengths
+python scripts/04_generate_candidates.py --backend fake --run-name test --limit 5  # whole loop, fake model
+```
+
+**Run (Colab GPU, see Steps 2.3–2.5):**
+```bash
+python scripts/04_generate_candidates.py --run-name pilot100 --sample 100        # pilot
+python scripts/04_generate_candidates.py --run-name full                          # all 1,534
+# add --out-root /content/drive/MyDrive/sqlgate/generations to save on Google Drive
+```
+Re-running the same command **resumes**: finished questions are skipped.
+
+**Code:**
+
+| File | Does |
+|---|---|
+| [generation/backends.py](src/sqlgate/generation/backends.py) | Talks to the model. `VLLMBackend` is the real model on the GPU (float16, prefix caching). `FakeBackend` returns canned SQL so the loop can be tested without a GPU. |
+| [generation/generator.py](src/sqlgate/generation/generator.py) | `generate_run(...)`: groups questions by database, sends them in batches of 32 (= 192 requests), saves after each batch, resumes after a crash |
+| [scripts/04_generate_candidates.py](scripts/04_generate_candidates.py) | the command: `--sample`, `--limit`, `--run-name`, `--out-root`, `--backend`, `--dry-run` |
+
+**Output** (one folder per run, e.g. `data/generations/pilot100/`):
+
+| File | Contents |
+|---|---|
+| `meta.json` | model, sampling settings, prompt version, environment (GPU, vLLM version), start time |
+| `candidates.jsonl` | one line per question: `question_id`, `db_id`, `prompt_hash`, `greedy` (1 query), `candidates` (5 queries) |
+| `batches.jsonl` | seconds and tokens per batch (for speed numbers) |
+
+Each saved query has: `sql`, `extraction` (how the SQL was found), `text` (full reply),
+`finish_reason`, `n_tokens`, and per token: `tokens`, `logprobs` (model's log-probability of the
+chosen token) and `ranks` (1 = it was the model's top choice). Step 4 builds the confidence features
+from these.
+
+**Safeguards:**
+
+| Safeguard | How |
+|---|---|
+| Reproducible | Sample *i* of question *q* uses seed `42·100000 + q·10 + i`. Each sample is a separate request with its own seed, because asking vLLM for 5 samples under one seed has, in some versions, returned identical copies. |
+| Survives disconnects | Saves after every batch of 32 questions. On restart, finished questions are skipped, and a half-written last line is cut off first. |
+| Never mixes setups | Resuming with different settings (model, temperature, prompt version, ...) is refused. Use a new `--run-name`. |
+| Pilot is fixed | `--sample 100` always picks the same 100 questions (seed 42). |
+
+**Tests (on the fake model):** record format, resume after a simulated disconnect gives the same
+output as an uninterrupted run, half-written line repair, refusal to mix settings, and that the
+same seeds give the same queries while different seeds give different ones.
+
+### Next: Step 2.3 – Colab notebook and smoke test
+
+Coming next. A notebook that clones the repo, installs vLLM, downloads BIRD, loads the model on the
+T4 and generates for 1 question.
 
 ---
 
@@ -519,7 +577,7 @@ thrombosis_prediction, toxicology). Difficulty: 860 simple / 443 moderate / 231 
 | `src/sqlgate/data/` | BIRD loading ✅, database folds ✅ |
 | `src/sqlgate/execution/` | safe SQL execution ✅ |
 | `src/sqlgate/labeling/` | answer comparison and labels ✅ |
-| `src/sqlgate/generation/` | prompts ✅ and candidate generation |
+| `src/sqlgate/generation/` | prompts ✅, model backends ✅, resumable generator ✅ |
 | `src/sqlgate/selection/` | majority-vote answer selection |
 | `src/sqlgate/features/` | reliability features (5 groups) |
 | `src/sqlgate/models/` | classifiers, training, calibration, evaluation |

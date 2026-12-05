@@ -19,10 +19,10 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Local LLM inference: backend to be chosen (HF Transformers / MLX / llama.cpp / Ollama)
-llm = []
+# Language-model generation (Colab GPU). vLLM brings its own torch.
+llm = ["vllm"]
 app = ["fastapi", "uvicorn", "streamlit"]
-dev = ["pytest", "jupyter"]
+dev = ["pytest", "jupyter", "tokenizers"]
 
 [tool.setuptools.packages.find]
 where = ["src"]
