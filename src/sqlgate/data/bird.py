@@ -149,8 +149,8 @@ class BirdDataset:
             con.close()
         return DatabaseSchema(db_id=db_id, tables=tables)
 
-    def sample_values(self, db_id: str, table: str, column: str, k: int = 3, max_len: int = 40) -> list[Any]:
-        """Up to k distinct non-null values from a column, long strings truncated."""
+    def sample_values(self, db_id: str, table: str, column: str, k: int = 3, max_len: int | None = 40) -> list[Any]:
+        """Up to k distinct non-null values from a column; strings longer than max_len get '...' appended."""
         con = connect_readonly(self.db_path(db_id))
         try:
             rows = con.execute(
@@ -164,7 +164,7 @@ class BirdDataset:
         for (v,) in rows:
             if isinstance(v, bytes):
                 v = f"<{len(v)} bytes>"
-            elif isinstance(v, str) and len(v) > max_len:
+            elif isinstance(v, str) and max_len is not None and len(v) > max_len:
                 v = v[:max_len] + "..."
             out.append(v)
         return out

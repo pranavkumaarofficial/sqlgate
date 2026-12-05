@@ -16,8 +16,13 @@ data:
   max_questions: null               # set e.g. 200 for a quick end-to-end run
 
 generation:
-  backend: null                     # TBD: hf | mlx | llamacpp | ollama
-  model: Qwen/Qwen2.5-Coder-7B-Instruct
+  backend: vllm                     # on Colab T4; fallback: llama.cpp
+  model: Qwen/Qwen2.5-Coder-7B-Instruct-AWQ   # official 4-bit build (full precision doesn't fit a T4)
+  max_model_len: 6144               # longest prompt is 5,001 tokens + 512 for the answer
+  prompt:
+    n_examples: 3                   # example values shown per column
+    max_value_len: 40               # longer example strings are cut, with ... outside the quotes
+  greedy: true                      # also one temperature-0 "best guess" query (baseline for Experiment 5)
   n_candidates: 5
   temperature: 0.8
   top_p: 0.95

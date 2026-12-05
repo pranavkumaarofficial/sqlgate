@@ -113,7 +113,12 @@ flowchart TD
 | 1.2 | Run SQL safely (read-only, time limits) | ✅ Done |
 | 1.3 | Compare answers BIRD-style and save reference results | ✅ Done |
 | 1.4 | Split questions into 11 folds, one per database | ✅ Done |
-| 2 | Generate 5 candidate queries per question (Colab GPU) | ⏳ Next |
+| 2 | Generate candidate queries (Colab GPU) | ⏳ In progress |
+| 2.1 | ↳ Prompt builder and SQL extraction | ✅ Done |
+| 2.2 | ↳ Generator (vLLM, resumable) | ⏳ Next |
+| 2.3 | ↳ Colab notebook and 1-question smoke test | ⬜ |
+| 2.4 | ↳ Pilot run on 100 questions | ⬜ |
+| 2.5 | ↳ Full run on 1,534 questions | ⬜ |
 | 3 | Execute candidates, select an answer, label it | ⬜ |
 | 4 | Extract reliability features | ⬜ |
 | 5 | Train and compare classifiers | ⬜ |
@@ -175,7 +180,7 @@ Run the steps in order. Each one says **why** it exists, **how** to run it, and 
 python scripts/01_download_bird.py       # Step 1.1  data
 python scripts/02_reference_results.py   # Step 1.3  reference answers
 python scripts/03_make_folds.py          # Step 1.4  folds
-python -m pytest -q                      # expect: 47 passed
+python -m pytest -q                      # expect: 71 passed
 ```
 
 ### Step 0 – Project structure
@@ -365,12 +370,92 @@ overall score **and** the spread across folds.
 
 **The data layer (Step 1) is now complete.** Everything up to here runs on a normal laptop with no GPU.
 
-### Next: Step 2 – Generate candidate queries (Colab GPU)
+### Step 2 – Generate candidate queries (overview)
 
-Coming next. Build the prompt (schema first, so it can be reused across questions on the same
-database), load the 4-bit Qwen2.5-Coder-7B with vLLM on Colab, and generate 5 queries per question
-with their token probabilities. Before the full run, a 20-question test measures speed and checks
-accuracy is close to the expected ~47–49%.
+For each question the model writes **5 sampled queries** (temperature 0.8) plus **1 "best guess"
+query** (temperature 0, the single-query baseline for Experiment 5). Each query is saved with its
+per-token probabilities. Nothing is executed in this step.
+
+| Sub-step | What | Where |
+|---|---|---|
+| 2.1 | Prompt builder and SQL extraction | laptop |
+| 2.2 | Generator (vLLM), saves after every batch and resumes after a disconnect | laptop (code), Colab (run) |
+| 2.3 | Colab notebook: clone, install, download BIRD, 1-question smoke test | Colab |
+| 2.4 | Pilot on 100 questions: speed, parse rate, accuracy check | Colab |
+| 2.5 | Full run on 1,534 questions, saved to Google Drive | Colab |
+
+### Step 2.1 – Prompt builder and SQL extraction
+
+**Why:** the prompt decides what the model knows. Reading the SQL back reliably decides whether a
+good answer is counted as good.
+
+**Run:**
+```bash
+python -m pytest tests/test_prompts.py -q      # expect: 24 passed
+```
+
+**Code:** [src/sqlgate/generation/prompts.py](src/sqlgate/generation/prompts.py)
+
+| Function | Does |
+|---|---|
+| `PromptBuilder(ds).messages(question)` | the chat messages (system + user) for one question |
+| `PromptBuilder(ds).schema_text(db)` | a clean `CREATE TABLE` description of a database with example values (built once per database) |
+| `prompt_hash(messages)` | fingerprint of a prompt, saved with every generation |
+| `extract_sql(reply)` | pulls the SQL out of the model's reply and reports how it was found: `code_block`, `unclosed_block`, `bare_sql` or `none` |
+
+**What the prompt looks like** (question 721, schema shortened):
+```
+[system] You are a SQLite expert. Given a database schema, an optional hint, and a question,
+         write one SQLite query that answers the question. (+ 4 short rules)
+
+[user]   Database schema:
+         CREATE TABLE colour (
+           id INTEGER PRIMARY KEY,
+           colour TEXT  -- examples: 'No Colour', 'Amber', 'Auburn'
+         );
+         CREATE TABLE superhero (
+           id INTEGER PRIMARY KEY,
+           superhero_name TEXT,  -- examples: '3-D Man', 'A-Bomb', 'Abe Sapien'
+           eye_colour_id INTEGER,
+           ...
+           FOREIGN KEY (eye_colour_id) REFERENCES colour(id)
+         );
+         ...
+         Hint: blue eyes refers to colour = 'Blue' and eye_colour_id = colour.id;
+         Question: How many superheroes have blue eyes?
+
+         Return one SQLite query in a ```sql code block.
+```
+
+**Prompt rules and why:**
+
+| Rule | Why |
+|---|---|
+| Schema **first**, question **last** | The schema is identical for every question on a database, so vLLM processes it once per database. Only ~155 tokens per prompt are question-specific. |
+| We write our own clean `CREATE TABLE` text | BIRD's stored definitions are untidy: 6 tables keyed on several columns, 4 links that don't name their target column (one listed twice), 37 names with spaces or symbols. |
+| 3 **example values** per column | Shows spellings and formats (`'Blue'`, dates like `'201112'`). Skipped for integer ID columns, which would only show 1, 2, 3. |
+| Long examples cut at 40 characters, written `'text'...` | `...` outside the quotes, so the model doesn't copy a shortened value. |
+| Line breaks in examples become spaces | A line break would end the `--` comment and corrupt the schema. A test caught this. |
+| Column descriptions are **not** included | Too long. The repair agent looks them up only when needed. |
+| Reference SQL and difficulty are **never** included | Tests check that no prompt contains its reference SQL. |
+
+**Measured prompt length** (Qwen tokenizer, all 1,534 questions):
+
+| | Tokens |
+|---|---|
+| Typical (median) prompt | 2,287 |
+| Longest prompt | 5,001 (european_football_2, 199 columns) |
+| Schema per database | 403 (toxicology) to 4,763 (european_football_2) |
+
+So `max_model_len: 6144` (longest prompt + 512 for the answer) is enough.
+
+**Checks:** every database's schema text is loaded into an empty SQLite database to prove it is
+valid SQL. SQL extraction is tested on 10 reply styles (normal, several blocks, cut off, no block,
+no SQL).
+
+### Next: Step 2.2 – Generator
+
+Coming next.
 
 ---
 
@@ -417,6 +502,9 @@ thrombosis_prediction, toxicology). Difficulty: 860 simple / 443 moderate / 231 
 | Run the model on **Colab (T4)** with a **4-bit AWQ** build | The full-precision 7B model doesn't fit in the T4's 15 GB. 4-bit costs ~1–2 points of accuracy. |
 | Generate all candidates **in one setup** | Different tools or machines produce slightly different outputs, which would add noise to the features. |
 | `difficulty` is **never a feature** | A real user's question doesn't come with a difficulty label. |
+| Model writes **SQL only, no explanation first** | 3–5× faster, and the confidence features measure only the SQL. Revisit if pilot accuracy is below ~40%. |
+| Add a **temperature-0 "best guess"** query per question | The plain single-query baseline (Experiment 5, setup 1). Costs very little extra. |
+| **Schema first** in the prompt | vLLM reuses the shared schema across questions on the same database. |
 
 ---
 
@@ -431,7 +519,7 @@ thrombosis_prediction, toxicology). Difficulty: 860 simple / 443 moderate / 231 
 | `src/sqlgate/data/` | BIRD loading ✅, database folds ✅ |
 | `src/sqlgate/execution/` | safe SQL execution ✅ |
 | `src/sqlgate/labeling/` | answer comparison and labels ✅ |
-| `src/sqlgate/generation/` | prompts and candidate generation |
+| `src/sqlgate/generation/` | prompts ✅ and candidate generation |
 | `src/sqlgate/selection/` | majority-vote answer selection |
 | `src/sqlgate/features/` | reliability features (5 groups) |
 | `src/sqlgate/models/` | classifiers, training, calibration, evaluation |
