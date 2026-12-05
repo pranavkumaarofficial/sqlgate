@@ -1,0 +1,45 @@
+# SQLGate default configuration. Paths are relative to the project root.
+seed: 42
+
+paths:
+  bird_root: data/raw/bird          # everything from scripts/01_download_bird.py
+  reference: data/reference         # saved results of the reference (gold) queries
+  generations: data/generations
+  features: data/features
+  splits: data/splits
+  results: results
+
+data:
+  # Paths below are relative to paths.bird_root
+  questions_file: dev_20251106.json             # cleaned BIRD dev (2025-11-06), 1534 questions
+  databases_dir: dev_20240627/dev_databases     # 11 SQLite databases (unchanged in the cleaned release)
+  max_questions: null               # set e.g. 200 for a quick end-to-end run
+
+generation:
+  backend: null                     # TBD: hf | mlx | llamacpp | ollama
+  model: Qwen/Qwen2.5-Coder-7B-Instruct
+  n_candidates: 5
+  temperature: 0.8
+  top_p: 0.95
+  max_new_tokens: 512
+  return_logprobs: true
+
+execution:
+  timeout_seconds: 30               # generated (candidate) queries
+  gold_timeout_seconds: 300         # reference queries: two of them take 105 s and 161 s
+  max_rows: 500000                  # cap on rows kept per query (largest reference result: 228,765)
+
+selection:
+  strategy: majority_result         # vote over execution results
+  tie_break: highest_mean_logprob   # deterministic tie-break
+
+splits:
+  n_folds: 5                        # GroupKFold over db_id (database-disjoint)
+
+classifiers: [naive_bayes, logistic_regression, decision_tree, random_forest, mlp]
+
+gate:
+  target_risk: 0.10                 # max error rate among served answers
+
+agent:
+  max_repair_attempts: 3

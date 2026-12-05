@@ -1,0 +1,1 @@
+"""Safe SQL execution."""

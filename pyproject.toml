@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sqlgate"
+version = "0.1.0"
+description = "A reliability-aware agentic text-to-SQL system (COMPSCI 589)"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+    "numpy",
+    "pandas",
+    "scikit-learn",
+    "matplotlib",
+    "sqlglot",
+    "pyyaml",
+    "tqdm",
+]
+
+[project.optional-dependencies]
+# Local LLM inference: backend to be chosen (HF Transformers / MLX / llama.cpp / Ollama)
+llm = []
+app = ["fastapi", "uvicorn", "streamlit"]
+dev = ["pytest", "jupyter"]
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
