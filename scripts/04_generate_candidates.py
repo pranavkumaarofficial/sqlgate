@@ -7,6 +7,7 @@ Typical use on Colab (GPU):
 
 On a laptop (no GPU):
     python scripts/04_generate_candidates.py --dry-run                      # prompt lengths only
+    python scripts/04_generate_candidates.py --run-name smoke --ids 721     # specific questions
     python scripts/04_generate_candidates.py --backend fake --run-name test --limit 5
 
 Re-running the same command resumes: questions already in candidates.jsonl are skipped.
@@ -54,6 +55,7 @@ def main() -> None:
     parser.add_argument("--backend", choices=["vllm", "fake"], default=None, help="default: generation.backend")
     parser.add_argument("--limit", type=int, default=None, help="first N questions (by question_id)")
     parser.add_argument("--sample", type=int, default=None, help="random N questions (fixed seed), for pilots")
+    parser.add_argument("--ids", type=int, nargs="+", default=None, help="only these question_ids")
     parser.add_argument("--batch-size", type=int, default=32, help="questions per batch (each = 6 requests)")
     parser.add_argument("--dry-run", action="store_true", help="only report prompt lengths")
     args = parser.parse_args()
@@ -62,6 +64,12 @@ def main() -> None:
     gen = cfg["generation"]
     ds = BirdDataset.from_config(cfg)
     questions = ds.questions(cfg["data"]["max_questions"])
+    if args.ids:
+        wanted = set(args.ids)
+        questions = [q for q in questions if q.question_id in wanted]
+        missing = wanted - {q.question_id for q in questions}
+        if missing:
+            sys.exit(f"Unknown question_ids: {sorted(missing)}")
     if args.sample:
         questions = sorted(random.Random(cfg["seed"]).sample(questions, args.sample), key=lambda q: q.question_id)
     if args.limit:

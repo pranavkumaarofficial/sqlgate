@@ -116,7 +116,7 @@ flowchart TD
 | 2 | Generate candidate queries (Colab GPU) | ⏳ In progress |
 | 2.1 | ↳ Prompt builder and SQL extraction | ✅ Done |
 | 2.2 | ↳ Generator (vLLM, resumable) | ✅ Done |
-| 2.3 | ↳ Colab notebook and 1-question smoke test | ⏳ Next |
+| 2.3 | ↳ Colab notebook and 1-question smoke test | ⏳ Notebook ready, waiting for the Colab run |
 | 2.4 | ↳ Pilot run on 100 questions | ⬜ |
 | 2.5 | ↳ Full run on 1,534 questions | ⬜ |
 | 3 | Execute candidates, select an answer, label it | ⬜ |
@@ -510,10 +510,39 @@ from these.
 output as an uninterrupted run, half-written line repair, refusal to mix settings, and that the
 same seeds give the same queries while different seeds give different ones.
 
-### Next: Step 2.3 – Colab notebook and smoke test
+### Step 2.3 – Colab notebook and smoke test
 
-Coming next. A notebook that clones the repo, installs vLLM, downloads BIRD, loads the model on the
-T4 and generates for 1 question.
+**Why:** to prove the whole chain works on the GPU (install, model download, vLLM on a T4, token
+probabilities, saving) on **one** question before spending time on many.
+
+**Run:** open [notebooks/01_generate_on_colab.ipynb](notebooks/01_generate_on_colab.ipynb) on a Colab
+GPU runtime ([setup](#32-colab-gpu-only-needed-for-the-language-model-steps)) and run the cells in order.
+
+| Cell | Does | Time |
+|---|---|---|
+| 1 | check the GPU | seconds |
+| 2 | mount Google Drive (folder `MyDrive/sqlgate/`) | seconds |
+| 3 | clone the private repo (asks for a GitHub token, see below) | seconds |
+| 4 | `pip install -e ".[llm]"` (vLLM + its PyTorch) | ~3–6 min |
+| 5 | download BIRD. The zip is cached on Drive after the first session. | ~1–3 min |
+| 6 | **smoke test**: `04_generate_candidates.py --run-name smoke --ids 721` | ~3–6 min (first model download ~5.5 GB) |
+| 7 | run the 6 generated queries and compare each with the correct answer (234) | seconds |
+
+**GitHub token** (the repo is private):
+- Simplest: a **classic** token (GitHub → Settings → Developer settings → Personal access tokens →
+  Tokens (classic)) with the `repo` scope and a short expiry (e.g. 30 days).
+- Fine-grained tokens only work if the token's owner also owns the repo, so a collaborator's
+  fine-grained token can't read it. The repo owner can create one with read-only *Contents* access.
+- The notebook reads the token through a hidden input box, uses it once, and doesn't store it.
+
+**What counts as success:** cell 6 finishes without errors, and cell 7 shows 6 queries, each with
+tokens and log-probabilities, most of them returning 234.
+
+**Results:** *to be filled in after the run.*
+
+### Next: Step 2.4 – Pilot on 100 questions
+
+Coming next, after the smoke test passes.
 
 ---
 
@@ -572,7 +601,7 @@ thrombosis_prediction, toxicology). Difficulty: 860 simple / 443 moderate / 231 
 |---|---|
 | `configs/default.yaml` | all settings |
 | `data/` | dataset, generations, features, splits (not committed to git) |
-| `notebooks/` | Colab GPU check and exploration |
+| `notebooks/` | `00_colab_gpu_check` (GPU check), `01_generate_on_colab` (Step 2 on Colab) |
 | `scripts/` | numbered scripts, one per pipeline step |
 | `src/sqlgate/data/` | BIRD loading ✅, database folds ✅ |
 | `src/sqlgate/execution/` | safe SQL execution ✅ |
