@@ -113,13 +113,13 @@ flowchart TD
 | 1.2 | Run SQL safely (read-only, time limits) | ✅ Done |
 | 1.3 | Compare answers BIRD-style and save reference results | ✅ Done |
 | 1.4 | Split questions into 11 folds, one per database | ✅ Done |
-| 2 | Generate candidate queries (Colab GPU) | ⏳ In progress |
+| 2 | Generate candidate queries (Colab GPU) | ✅ Done |
 | 2.1 | ↳ Prompt builder and SQL extraction | ✅ Done |
 | 2.2 | ↳ Generator (vLLM, resumable) | ✅ Done |
 | 2.3 | ↳ Colab notebook and 1-question smoke test | ✅ Done |
 | 2.4 | ↳ Pilot run on 100 questions | ✅ Done |
-| 2.5 | ↳ Full run on 1,534 questions | ⏳ Next (first attempt stopped at 384: Colab GPU limit) |
-| 3 | Execute candidates, select an answer, label it | ⬜ |
+| 2.5 | ↳ Full run on 1,534 questions | ✅ Done (release `data-full_v2`) |
+| 3 | Execute candidates, select an answer, label it | ⏳ Next |
 | 4 | Extract reliability features | ⬜ |
 | 5 | Train and compare classifiers | ⬜ |
 | 6 | Decision gate (serve / verify / abstain) | ⬜ |
@@ -182,6 +182,21 @@ python scripts/02_reference_results.py   # Step 1.3  reference answers
 python scripts/03_make_folds.py          # Step 1.4  folds
 python -m pytest -q                      # expect: 79 passed
 ```
+
+**Get the generated queries (Step 2 output) without a GPU.** The full run is published as a GitHub
+release, [`data-full_v2`](https://github.com/pranavkumaarofficial/cs589-project/releases/tag/data-full_v2)
+(9.6 MB zip, not in the git history). From the repo folder, with the [GitHub CLI](https://cli.github.com/)
+logged in (`gh auth login`):
+```bash
+gh release download data-full_v2 -p full_v2.zip
+unzip full_v2.zip -d data/generations/      # -> data/generations/full_v2/candidates.jsonl
+```
+The release notes give the code commit, the settings and a sha256 checksum of the zip. A new
+generation run gets a new release (`data-full_v3`, ...); published ones are never replaced.
+
+> Slow laptop? Reference query Q1131 can take over 300 s (it took 814 s on one of our laptops), and
+> then `02_reference_results.py` reports it as failed. Raise `execution.gold_timeout_seconds` in
+> the config and re-run.
 
 ### Step 0 – Project structure
 
@@ -691,7 +706,20 @@ If the settings differ (model, temperature, prompt version, seed), the script re
 instead of mixing setups. Each line of `batches.jsonl` records the GPU it ran on, so a run split
 across machines stays traceable.
 
-**Results:** *to be filled in after the run.*
+**Results (2026-12-06, passed ✅):** run `full_v2`, published as the release
+[`data-full_v2`](https://github.com/pranavkumaarofficial/cs589-project/releases/tag/data-full_v2)
+(see [Get the generated queries](#4-reproduction-steps)).
+
+| Check | Result |
+|---|---|
+| Questions | **1,534 / 1,534**, none missing, every `db_id` matches BIRD |
+| Queries | 9,204 (1 greedy + 5 samples per question), 7,670 distinct sample seeds as expected |
+| Time | one session, 24 batches, **55 min** of generation on a Tesla T4 (vLLM 0.34.0), code at commit `517728e` |
+| Format | 9,166 clean code blocks, 38 cut off (`unclosed_block`). 39 replies (0.4%) hit the 512-token limit, as in the pilot |
+| Length | median 51 tokens per query |
+| Log-probabilities | top-5 saved for every token, and consistent: the chosen token never beats the top-1, and rank-1 tokens equal it |
+
+Accuracy numbers come from Step 3, which runs these queries.
 
 ---
 
