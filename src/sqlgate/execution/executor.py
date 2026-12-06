@@ -35,13 +35,20 @@ _TIME_PATTERNS = [
     (re.compile(r"\bCURRENT_TIMESTAMP\b", re.IGNORECASE), f"'{FIXED_NOW}'"),
     (re.compile(r"\bCURRENT_DATE\b", re.IGNORECASE), f"'{FIXED_NOW[:10]}'"),
     (re.compile(r"\bCURRENT_TIME\b", re.IGNORECASE), f"'{FIXED_NOW[11:]}'"),
+    # Date functions without a time argument also mean "now": date(), DATETIME() (reference Q1031),
+    # julianday(), ... and strftime('%Y') with only a format.
+    (re.compile(r"\b(date|time|datetime|julianday|unixepoch)\s*\(\s*\)", re.IGNORECASE),
+     lambda m: f"{m.group(1)}('{FIXED_NOW}')"),
+    (re.compile(r"\b(strftime)\s*\(\s*('(?:[^']|'')*')\s*\)", re.IGNORECASE),
+     lambda m: f"{m.group(1)}({m.group(2)}, '{FIXED_NOW}')"),
 ]
 
 
 def freeze_time(sql: str) -> str:
     """Replace references to the current date/time with FIXED_NOW."""
-    for pattern, literal in _TIME_PATTERNS:
-        sql = pattern.sub(lambda _: literal, sql)  # a function, so the literal is never parsed as a regex template
+    for pattern, replacement in _TIME_PATTERNS:
+        # always a function, so the replacement text is never parsed as a regex template
+        sql = pattern.sub(replacement if callable(replacement) else (lambda _, r=replacement: r), sql)
     return sql
 
 

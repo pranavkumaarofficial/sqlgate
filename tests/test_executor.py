@@ -86,15 +86,23 @@ def test_freeze_time_rewrites():
     assert freeze_time("SELECT CURRENT_TIMESTAMP, current_date, CURRENT_TIME") == (
         f"SELECT '{FIXED_NOW}', '{FIXED_NOW[:10]}', '{FIXED_NOW[11:]}'"
     )
+    # date functions with no time argument also read the clock
+    assert freeze_time("SELECT DATETIME() - birthday") == f"SELECT DATETIME('{FIXED_NOW}') - birthday"
+    assert freeze_time("SELECT date( ), julianday()") == f"SELECT date('{FIXED_NOW}'), julianday('{FIXED_NOW}')"
+    assert freeze_time("SELECT strftime('%Y')") == f"SELECT strftime('%Y', '{FIXED_NOW}')"
+    assert freeze_time("SELECT strftime('%Y', d) FROM t") == "SELECT strftime('%Y', d) FROM t"
+    assert freeze_time("SELECT date(d), update_date() FROM t") == "SELECT date(d), update_date() FROM t"
     # ordinary text is left alone
     assert freeze_time("SELECT 'available now', nowhere FROM t") == "SELECT 'available now', nowhere FROM t"
 
 
 def test_time_dependent_query_is_stable():
-    sql = "SELECT julianday('now'), STRFTIME('%Y', CURRENT_TIMESTAMP), datetime(CURRENT_TIMESTAMP, 'localtime')"
+    sql = ("SELECT julianday('now'), STRFTIME('%Y', CURRENT_TIMESTAMP), datetime(CURRENT_TIMESTAMP, 'localtime'), "
+           "date(), strftime('%Y-%m-%d')")
     a, b = execute(DB, sql), execute(DB, sql)
     assert a.ok and a.rows == b.rows
     assert a.rows[0][1] == "2026"
+    assert a.rows[0][3] == a.rows[0][4] == "2026-12-04"
 
 
 def test_classify_unknown():
