@@ -118,7 +118,7 @@ flowchart TD
 | 2.2 | ↳ Generator (vLLM, resumable) | ✅ Done |
 | 2.3 | ↳ Colab notebook and 1-question smoke test | ✅ Done |
 | 2.4 | ↳ Pilot run on 100 questions | ✅ Done |
-| 2.5 | ↳ Full run on 1,534 questions | ⏳ Next |
+| 2.5 | ↳ Full run on 1,534 questions | ⏳ Next (first attempt stopped at 384: Colab GPU limit) |
 | 3 | Execute candidates, select an answer, label it | ⬜ |
 | 4 | Extract reliability features | ⬜ |
 | 5 | Train and compare classifiers | ⬜ |
@@ -180,7 +180,7 @@ Run the steps in order. Each one says **why** it exists, **how** to run it, and 
 python scripts/01_download_bird.py       # Step 1.1  data
 python scripts/02_reference_results.py   # Step 1.3  reference answers
 python scripts/03_make_folds.py          # Step 1.4  folds
-python -m pytest -q                      # expect: 77 passed
+python -m pytest -q                      # expect: 79 passed
 ```
 
 ### Step 0 – Project structure
@@ -463,7 +463,7 @@ without losing work, and every query must be reproducible.
 
 **Run (laptop, no GPU):**
 ```bash
-python -m pytest tests/test_generator.py -q                                      # expect: 6 passed
+python -m pytest tests/test_generator.py -q                                      # expect: 8 passed
 python scripts/04_generate_candidates.py --dry-run                               # prompt lengths
 python scripts/04_generate_candidates.py --backend fake --run-name test --limit 5  # whole loop, fake model
 ```
@@ -471,7 +471,7 @@ python scripts/04_generate_candidates.py --backend fake --run-name test --limit 
 **Run (Colab GPU, see Steps 2.3–2.5):**
 ```bash
 python scripts/04_generate_candidates.py --run-name pilot100 --sample 100        # pilot
-python scripts/04_generate_candidates.py --run-name full                          # all 1,534
+python scripts/04_generate_candidates.py --run-name full_v2                       # all 1,534
 # add --out-root /content/drive/MyDrive/sqlgate/generations to save on Google Drive
 ```
 Re-running the same command **resumes**: finished questions are skipped.
@@ -481,7 +481,7 @@ Re-running the same command **resumes**: finished questions are skipped.
 | File | Does |
 |---|---|
 | [generation/backends.py](src/sqlgate/generation/backends.py) | Talks to the model. `VLLMBackend` is the real model on the GPU (float16, prefix caching). `FakeBackend` returns canned SQL so the loop can be tested without a GPU. |
-| [generation/generator.py](src/sqlgate/generation/generator.py) | `generate_run(...)`: groups questions by database, sends them in batches of 32 (= 192 requests), saves after each batch, resumes after a crash |
+| [generation/generator.py](src/sqlgate/generation/generator.py) | `generate_run(...)`: groups questions by database, sends them in batches of 64 (= 384 requests), saves each batch as its own file, resumes after a crash |
 | [scripts/04_generate_candidates.py](scripts/04_generate_candidates.py) | the command: `--sample`, `--limit`, `--run-name`, `--out-root`, `--backend`, `--dry-run` |
 
 **Output** (one folder per run, e.g. `data/generations/pilot100/`):
@@ -489,26 +489,33 @@ Re-running the same command **resumes**: finished questions are skipped.
 | File | Contents |
 |---|---|
 | `meta.json` | model, sampling settings, prompt version, environment (GPU, vLLM version), start time |
-| `candidates.jsonl` | one line per question: `question_id`, `db_id`, `prompt_hash`, `greedy` (1 query), `candidates` (5 queries) |
+| `parts/part-*.jsonl` | one file per finished batch, written whole (temp file, then rename) |
+| `candidates.jsonl` | written when the run completes: every question, sorted by `question_id`. One line per question: `question_id`, `db_id`, `prompt_hash`, `greedy` (1 query), `candidates` (5 queries). **Later steps read this file**, or call `read_generations(run_folder)`, which also reads an unfinished run's parts. |
 | `batches.jsonl` | seconds and tokens per batch (for speed numbers) |
 
 Each saved query has: `sql`, `extraction` (how the SQL was found), `text` (full reply),
 `finish_reason`, `n_tokens`, and per token: `tokens`, `logprobs` (model's log-probability of the
-chosen token) and `ranks` (1 = it was the model's top choice). Step 4 builds the confidence features
-from these.
+chosen token), `ranks` (1 = it was the model's top choice) and `top_logprobs` (the 5 highest
+log-probabilities at that step, highest first). These are the model's raw probabilities, before
+temperature and top-p. Step 4 builds the confidence features from these: with the top 5 we can also
+measure how close the runner-up was (margin) and how spread out the choice was (entropy), not just the
+probability of the chosen token. *The pilot run (`pilot100`) predates `top_logprobs` and doesn't have it.*
 
 **Safeguards:**
 
 | Safeguard | How |
 |---|---|
 | Reproducible | Sample *i* of question *q* uses seed `42·100000 + q·10 + i`. Each sample is a separate request with its own seed, because asking vLLM for 5 samples under one seed has, in some versions, returned identical copies. |
-| Survives disconnects | Saves after every batch of 32 questions. On restart, finished questions are skipped, and a half-written last line is cut off first. |
+| Survives disconnects | Saves every batch of 64 questions to its own file in `parts/`, written to a temp file and renamed, so a file is either complete or absent. On restart, finished questions are skipped. A part file that is cut off anyway (e.g. Drive was still uploading when Colab was killed) loses only its unreadable lines, and those questions are redone. |
+| Exits cleanly | On success **and** on error or interrupt, the script prints what happened, shuts vLLM down and exits, so the notebook cell never hangs. |
 | Never mixes setups | Resuming with different settings (model, temperature, prompt version, ...) is refused. Use a new `--run-name`. |
 | Pilot is fixed | `--sample 100` always picks the same 100 questions (seed 42). |
 
-**Tests (on the fake model):** record format, resume after a simulated disconnect gives the same
-output as an uninterrupted run, half-written line repair, refusal to mix settings, and that the
-same seeds give the same queries while different seeds give different ones.
+**Tests (on the fake model):** record format (including the top-5 log-probabilities), resume after a
+simulated disconnect gives the same output as an uninterrupted run, a corrupted part file is redone
+without losing the readable records, runs in the older single-file layout still resume, refusal to
+mix settings (including resuming a run that has no top-5 log-probabilities), and that the same seeds
+give the same queries while different seeds give different ones.
 
 ### Step 2.3 – Colab notebook and smoke test
 
@@ -635,19 +642,38 @@ open. Progress was also hidden, because the command's output went through `| tai
 | No progress visible | The script sets `VLLM_LOGGING_LEVEL=WARNING` and prints progress immediately, so the notebook command needs no `grep`/`tail` |
 | No times in `batches.jsonl` | Each batch now records `finished_at` |
 
+**First attempt (2026-12-05, run `full`): stopped at 384 / 1,534.** The progress lines stop at
+`384/1534 questions (... ~58 min left)` with no Python error: the Colab VM was taken away. That
+account had already spent its free GPU time that day on the smoke test, the pilot and this run.
+Speed was 52–228 s per batch of 32 questions (about 1.6–2.9 s per question; the first batches are
+slower while vLLM compiles kernels).
+
+**Changes made after the first attempt** (2026-12-06):
+
+| Problem | Fix |
+|---|---|
+| Each batch was appended to one `candidates.jsonl` on Google Drive. Drive uploads in the background, so a killed VM can leave the file cut off, or missing recent batches. | Each batch is now its own file in `parts/`, written whole and then renamed. A cut-off part file loses only its own unreadable lines, which are redone. `candidates.jsonl` is written once, at the end. |
+| Only the chosen token's log-probability was saved, which limits the confidence features. | Also save the top 5 log-probabilities per token (`top_k_logprobs: 5` in the config), for margin and entropy features. This has to be decided before the full run: adding it later would mean generating everything again. |
+| An error or interrupt could leave the cell hanging on vLLM's shutdown, like the pilot did. | The script exits on error too, after saying the saved batches are kept. |
+| Batches of 32 questions | 64 questions per batch, so the GPU waits less on the slowest query in each batch. A crash loses at most one batch (~2 min). |
+
+Because of the top-5 change, the full run uses a new name, **`full_v2`**. The script refuses to
+continue `full`, which was made without it, so that folder can be deleted.
+
 **Run** (notebook cell 10. In a new Colab session, run cells 1–5 first):
 ```python
 !pkill -f "[E]ngineCore" || true      # free the GPU if an old vLLM process is still alive
-!python -u scripts/04_generate_candidates.py --run-name full --out-root {DRIVE}/generations
+!python -u scripts/04_generate_candidates.py --run-name full_v2 --out-root {DRIVE}/generations
 ```
-- Expected: ~70 min of generation + ~3 min model start-up. Progress prints after every 32 questions.
+- Expected: ~70 min of generation + ~3 min model start-up. Progress prints after every 64 questions.
+- Skip cells 6–9 (smoke test and pilot): they are done and each one uses GPU time.
 - If the session disconnects: run cells 1–5 again, then cell 10. It continues where it stopped.
-- Output: `MyDrive/sqlgate/generations/full/` (`meta.json`, `candidates.jsonl`, `batches.jsonl`).
+- Output: `MyDrive/sqlgate/generations/full_v2/` (`meta.json`, `parts/`, `batches.jsonl`, and at the
+  end `candidates.jsonl`).
 
-**Check it finished:**
-```python
-!wc -l {DRIVE}/generations/full/candidates.jsonl     # expect 1534
-```
+**Check progress** (notebook cell 11; needs only Drive, not a GPU): prints how many questions are
+saved. **Finished** when cell 10 prints `All 1534 questions saved in .../candidates.jsonl`, and
+`!wc -l {DRIVE}/generations/full_v2/candidates.jsonl` shows 1534.
 
 **Handing the run over to a teammate** (e.g. when one person's Colab GPU time runs out). Resuming
 only depends on the files in the output folder, so anyone can continue:
@@ -656,8 +682,8 @@ only depends on the files in the output folder, so anyone can continue:
 2. **Teammate:** in Drive → *Shared with me* → right-click `sqlgate` → **Organize → Add shortcut → My
    Drive**. Colab only mounts *My Drive*, so without the shortcut the folder isn't visible at
    `MyDrive/sqlgate`.
-3. **Make sure the previous session is stopped.** Two sessions writing to the same folder at once
-   would duplicate work and garble the file.
+3. **Make sure the previous session is stopped.** Two sessions on the same folder at once would
+   generate the same questions twice (the duplicates are harmless, but the GPU time is wasted).
 4. **Teammate:** notebook cells 1–5 (with their own GitHub token), then cell 10. The first line should
    read `1534 questions: N already done, M to go`.
 
