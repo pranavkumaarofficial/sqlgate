@@ -77,8 +77,8 @@ flowchart TD
 
     classDef done fill:#d4edda,stroke:#28a745,color:#000
     classDef todo fill:#eceff1,stroke:#90a4ae,color:#000
-    class B,R,L,F,E done
-    class G,S,X,C,D,A,D2,T,M todo
+    class B,R,L,F,E,G,S done
+    class X,C,D,A,D2,T,M todo
 ```
 
 **Where each part lives and runs:**
@@ -89,8 +89,8 @@ flowchart TD
 | Safe executor | `src/sqlgate/execution/executor.py` | laptop | ✅ |
 | Reference results and labels | `src/sqlgate/labeling/labeler.py` | laptop | ✅ |
 | Database folds | `src/sqlgate/data/splits.py` | laptop | ✅ |
-| Candidate generator | `src/sqlgate/generation/` | **Colab GPU** | ⬜ |
-| Answer selector | `src/sqlgate/selection/` | laptop | ⬜ |
+| Candidate generator | `src/sqlgate/generation/` | **Colab GPU** | ✅ |
+| Answer selector | `src/sqlgate/selection/` | laptop | ✅ |
 | Feature extractor | `src/sqlgate/features/` | laptop | ⬜ |
 | Reliability classifier | `src/sqlgate/models/` | laptop | ⬜ |
 | Decision gate | `src/sqlgate/decision/` | laptop | ⬜ |
@@ -119,8 +119,8 @@ flowchart TD
 | 2.3 | ↳ Colab notebook and 1-question smoke test | ✅ Done |
 | 2.4 | ↳ Pilot run on 100 questions | ✅ Done |
 | 2.5 | ↳ Full run on 1,534 questions | ✅ Done (release `data-full_v2`) |
-| 3 | Execute candidates, select an answer, label it | ⏳ Next |
-| 4 | Extract reliability features | ⬜ |
+| 3 | Execute candidates, select an answer, label it | ✅ Done |
+| 4 | Extract reliability features | ⏳ Next |
 | 5 | Train and compare classifiers | ⬜ |
 | 6 | Decision gate (serve / verify / abstain) | ⬜ |
 | 7 | Repair agent | ⬜ |
@@ -721,6 +721,80 @@ across machines stays traceable.
 
 Accuracy numbers come from Step 3, which runs these queries.
 
+### Step 3 – Execute candidates, select an answer, label it
+
+**Why:** this turns the generated queries into the classifier's training data: for every question, the
+answer SQLGate would serve, and whether it is correct.
+
+**Run** (laptop, ~7 min with 6 workers; needs Steps 1.1, 1.3, 1.4 and the
+[generated queries](#4-reproduction-steps)):
+```bash
+python scripts/05_execute_and_label.py                    # run full_v2; resumes if interrupted
+python -m pytest tests/test_selector.py tests/test_runner.py -q   # expect: 12 passed
+```
+
+**Three parts, kept apart so labels can't leak into features:**
+
+| Part | Code | Uses reference answers? | Output in `data/executions/full_v2/` |
+|---|---|---|---|
+| Run every query once, read-only, 6 in parallel. Identical SQL within a question runs once | [execution/runner.py](src/sqlgate/execution/runner.py) | no | `executions.jsonl`: per query: ran or not, error type, rows, columns, time, result fingerprint, 3-row preview |
+| Majority vote over the 5 samples | [selection/selector.py](src/sqlgate/selection/selector.py) | **no** | `selection.csv`: served sample, agreement, distinct results, tie |
+| Label served, greedy and any-of-5 answers | `label_hash` in [labeling/labeler.py](src/sqlgate/labeling/labeler.py) | yes | `labels.csv` (a separate file, so the feature code never reads it) |
+
+Plus `summary.txt`, the report below.
+
+**Selection rules** (`selection` in the config):
+- Only samples that ran and weren't cut off at 500,000 rows vote. **An empty result counts as an
+  answer**: judging it is the classifier's job, not the selector's.
+- The largest group of samples with the same result wins. **Ties** go to the group whose most
+  confident sample (highest mean token log-probability) is more confident, then to the lower sample
+  index. The pilot report broke ties by sample order, so its majority numbers differ slightly.
+- The greedy query does not vote; it is the single-query baseline.
+
+**Results (2026-12-06):**
+
+| | Accuracy |
+|---|---|
+| Greedy (1 query, temperature 0) | **50.8%** (published for this model: 49.2%) |
+| Majority of 5 (served answer) | **53.6%** |
+| At least one of the 5 correct (oracle) | 61.7% |
+
+| Samples agreeing | Questions | Served answer correct |
+|---|---|---|
+| 5/5 | 667 | 79.5% |
+| 4/5 | 232 | 58.6% |
+| 3/5 | 227 | 37.4% |
+| 2/5 | 167 | 27.5% |
+| 1/5 | 153 | 16.3% |
+| 0/5 (no sample ran) | 88 | 0% |
+
+| Difficulty (analysis only) | n | Greedy | Majority | Any of 5 |
+|---|---|---|---|---|
+| simple | 860 | 63.6% | 65.3% | 74.3% |
+| moderate | 443 | 40.0% | 44.7% | 52.6% |
+| challenging | 231 | 24.2% | 26.8% | 32.0% |
+
+By database, majority accuracy ranges from **14.2%** (`financial`, 54% challenging questions) and
+28.1% (`california_schools`) to **85.3%** (`superhero`). The full table is in `summary.txt`.
+
+*Execution:* 9,204 queries, of which 6,573 had to run (the rest repeated an earlier query's SQL).
+1,599 (17.4%) failed: `no_such_column` 1,243, `ambiguous_column` 129, `syntax` 86, `function` 81,
+`no_such_table` 33, `timeout` 16, other 11. 482 returned no rows; 1 was cut off at the row limit.
+
+*What it means:*
+- **Labels are balanced:** 53.6% correct, 46.4% wrong.
+- **Agreement is a strong but incomplete signal.** Accuracy falls steadily from 79.5% (5/5) to 0%,
+  but 1 in 5 unanimous answers is still wrong: the model repeats the same mistake. Those are what the
+  other feature groups must catch.
+- **An empty served result is always wrong** (95 of 95), consistent with no reference answer being
+  empty.
+- **Smarter selection could gain at most 8.1 points** (53.6% → 61.7%). That is the size of the gap for
+  the open "learned selection" decision.
+- **Spot check of unanimous but wrong answers** (`financial`, `california_schools`): all genuinely
+  wrong under BIRD's rule, no labeling bug. Typical causes: right numbers in the wrong shape (extra
+  columns, one row per group instead of one row), integer division (`COUNT(x) / 12` gives `1`, not
+  `1.42`), sorting without excluding NULLs, a wrong filter value.
+
 ---
 
 ## 5. The dataset
@@ -784,7 +858,7 @@ thrombosis_prediction, toxicology). Difficulty: 860 simple / 443 moderate / 231 
 | `src/sqlgate/execution/` | safe SQL execution ✅ |
 | `src/sqlgate/labeling/` | answer comparison and labels ✅ |
 | `src/sqlgate/generation/` | prompts ✅, model backends ✅, resumable generator ✅ |
-| `src/sqlgate/selection/` | majority-vote answer selection |
+| `src/sqlgate/selection/` | majority-vote answer selection ✅ |
 | `src/sqlgate/features/` | reliability features (5 groups) |
 | `src/sqlgate/models/` | classifiers, training, calibration, evaluation |
 | `src/sqlgate/decision/` | serve / verify / abstain gate |
