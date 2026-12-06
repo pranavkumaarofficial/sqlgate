@@ -5,6 +5,7 @@ paths:
   bird_root: data/raw/bird          # everything from scripts/01_download_bird.py
   reference: data/reference         # saved results of the reference (gold) queries
   generations: data/generations
+  executions: data/executions       # Step 3 output: executions, selection, labels
   features: data/features
   splits: data/splits
   results: results
@@ -33,6 +34,7 @@ generation:
 execution:
   timeout_seconds: 30               # generated (candidate) queries
   gold_timeout_seconds: 300         # reference queries: two of them take 105 s and 161 s
+  workers: 6                        # parallel processes for Step 3
   max_rows: 500000                  # cap on rows kept per query (largest reference result: 228,765)
 
 selection:

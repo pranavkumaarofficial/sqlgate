@@ -58,6 +58,11 @@ def label(pred: ExecutionResult, reference: dict[str, Any]) -> int:
     return int(result_hash(pred.rows) == reference["result_hash"])
 
 
+def label_hash(fingerprint: str | None, reference: dict[str, Any]) -> int:
+    """Same as `label`, for a saved fingerprint. None (query failed or was cut off) is never correct."""
+    return int(fingerprint is not None and bool(reference["ok"]) and fingerprint == reference["result_hash"])
+
+
 # ---------- saved reference results ----------
 
 
