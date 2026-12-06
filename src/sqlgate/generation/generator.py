@@ -118,7 +118,9 @@ def generate_run(
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
     settings = run_settings(gen_cfg, base_seed)
-    _check_or_write_meta(out_dir, settings, backend.info())
+    env = backend.info()
+    _check_or_write_meta(out_dir, settings, env)
+    session_gpu = env.get("gpu") or env.get("backend")  # recorded per batch: a run may be resumed elsewhere
 
     out_path = out_dir / "candidates.jsonl"
     repair_tail(out_path)
@@ -167,7 +169,7 @@ def generate_run(
         gen_tokens = sum(len(r.tokens) for r in raws)
         with open(out_dir / "batches.jsonl", "a", encoding="utf-8") as f:
             f.write(json.dumps({"questions": len(batch), "requests": len(requests), "seconds": round(elapsed, 2),
-                                "generated_tokens": gen_tokens,
+                                "generated_tokens": gen_tokens, "gpu": session_gpu,
                                 "finished_at": datetime.now(timezone.utc).isoformat(timespec="seconds")}) + "\n")
         done_now = b + len(batch)
         rate = (time.time() - t_run) / done_now

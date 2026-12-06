@@ -649,6 +649,22 @@ open. Progress was also hidden, because the command's output went through `| tai
 !wc -l {DRIVE}/generations/full/candidates.jsonl     # expect 1534
 ```
 
+**Handing the run over to a teammate** (e.g. when one person's Colab GPU time runs out). Resuming
+only depends on the files in the output folder, so anyone can continue:
+
+1. **Owner:** share the Drive folder `sqlgate` with the teammate as **Editor**.
+2. **Teammate:** in Drive → *Shared with me* → right-click `sqlgate` → **Organize → Add shortcut → My
+   Drive**. Colab only mounts *My Drive*, so without the shortcut the folder isn't visible at
+   `MyDrive/sqlgate`.
+3. **Make sure the previous session is stopped.** Two sessions writing to the same folder at once
+   would duplicate work and garble the file.
+4. **Teammate:** notebook cells 1–5 (with their own GitHub token), then cell 10. The first line should
+   read `1534 questions: N already done, M to go`.
+
+If the settings differ (model, temperature, prompt version, seed), the script refuses to continue
+instead of mixing setups. Each line of `batches.jsonl` records the GPU it ran on, so a run split
+across machines stays traceable.
+
 **Results:** *to be filled in after the run.*
 
 ---
