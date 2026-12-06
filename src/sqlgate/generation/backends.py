@@ -22,6 +22,7 @@ class Request:
     top_p: float
     max_tokens: int
     seed: int
+    top_k_logprobs: int = 0  # also return the k most likely tokens' log-probs at each step (0 = off)
 
 
 @dataclass
@@ -30,6 +31,7 @@ class RawOutput:
     tokens: list[str] = field(default_factory=list)       # decoded text of each generated token
     logprobs: list[float] = field(default_factory=list)   # log-probability of each chosen token
     ranks: list[int] = field(default_factory=list)        # 1 = the model's top choice at that step
+    top_logprobs: list[list[float]] = field(default_factory=list)  # per step: the k highest log-probs, descending
     finish_reason: str = "stop"                           # "stop" or "length" (hit max_tokens)
 
 
@@ -78,22 +80,34 @@ class VLLMBackend:
                 top_p=r.top_p if r.temperature > 0 else 1.0,
                 max_tokens=r.max_tokens,
                 seed=r.seed,
-                logprobs=1,  # returns the chosen token's log-prob (plus the top-1 alternative)
+                # vLLM returns the chosen token's log-prob plus the top-k alternatives at each step.
+                # These are the model's raw log-probs (before temperature / top-p), so samples drawn
+                # at temperature 0.8 and the greedy query are scored on the same scale.
+                logprobs=max(1, r.top_k_logprobs),
             )
             for r in requests
         ]
         results = self.llm.chat([r.messages for r in requests], sampling_params=params, use_tqdm=False)
         outputs = []
-        for res in results:
+        for res, req in zip(results, requests):
             out = res.outputs[0]
-            tokens, logprobs, ranks = [], [], []
+            k = req.top_k_logprobs
+            tokens, logprobs, ranks, tops = [], [], [], []
             for step, token_id in enumerate(out.token_ids):
-                lp = out.logprobs[step][token_id]
+                entries = out.logprobs[step]
+                lp = entries[token_id]
                 tokens.append(lp.decoded_token or "")
                 logprobs.append(float(lp.logprob))
                 ranks.append(int(lp.rank) if lp.rank is not None else -1)
+                if k:
+                    # entries = top-k plus the chosen token when it is outside the top k: keep the k best
+                    top = sorted((float(e.logprob) for e in entries.values()), reverse=True)[:k]
+                    if len(top) < k:
+                        # Fail on the first batch instead of producing a whole run without these numbers.
+                        raise RuntimeError(f"vLLM returned {len(top)} log-probs per step, expected {k}")
+                    tops.append(top)
             outputs.append(
-                RawOutput(text=out.text, tokens=tokens, logprobs=logprobs, ranks=ranks,
+                RawOutput(text=out.text, tokens=tokens, logprobs=logprobs, ranks=ranks, top_logprobs=tops,
                           finish_reason=out.finish_reason or "stop")
             )
         return outputs
@@ -159,7 +173,13 @@ class FakeBackend:
             tokens = [tokens[0]] + [t + " " for t in tokens[1:-2]] + tokens[-2:]
             logprobs = [round(-((digest[i % len(digest)] % 50) / 100), 4) for i in range(len(tokens))]
             ranks = [1 if lp > -0.3 else 2 for lp in logprobs]
-            outs.append(RawOutput(text="".join(tokens), tokens=tokens, logprobs=logprobs, ranks=ranks))
+            # top-k consistent with the rank: the chosen token is first, or second behind a better one
+            tops = [([lp] if rank == 1 else [round(lp + 0.1, 4), lp])
+                    + [round(lp - j - 1, 4) for j in range(r.top_k_logprobs)]
+                    for lp, rank in zip(logprobs, ranks)]
+            tops = [t[: r.top_k_logprobs] for t in tops] if r.top_k_logprobs else []
+            outs.append(RawOutput(text="".join(tokens), tokens=tokens, logprobs=logprobs, ranks=ranks,
+                                  top_logprobs=tops))
         return outs
 
     def info(self) -> dict[str, Any]:

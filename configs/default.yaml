@@ -28,6 +28,7 @@ generation:
   top_p: 0.95
   max_new_tokens: 512
   return_logprobs: true
+  top_k_logprobs: 5                 # also save the 5 highest log-probs per token (entropy / margin features)
 
 execution:
   timeout_seconds: 30               # generated (candidate) queries
@@ -39,7 +40,7 @@ selection:
   tie_break: highest_mean_logprob   # deterministic tie-break
 
 splits:
-  n_folds: 5                        # GroupKFold over db_id (database-disjoint)
+  scheme: leave_one_database_out    # 11 folds, one per database (see src/sqlgate/data/splits.py)
 
 classifiers: [naive_bayes, logistic_regression, decision_tree, random_forest, mlp]
 
