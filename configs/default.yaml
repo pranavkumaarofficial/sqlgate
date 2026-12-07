@@ -45,6 +45,7 @@ splits:
   scheme: leave_one_database_out    # 11 folds, one per database (see src/sqlgate/data/splits.py)
 
 classifiers: [naive_bayes, logistic_regression, decision_tree, random_forest, mlp]
+calibration: platt                  # platt or isotonic; fitted on training-fold out-of-fold scores only
 
 gate:
   target_risk: 0.10                 # max error rate among served answers
