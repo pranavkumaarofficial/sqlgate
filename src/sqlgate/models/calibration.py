@@ -26,10 +26,26 @@ def log_odds_from_log_proba(lp: np.ndarray) -> np.ndarray:
     return np.arcsinh(lp[:, 1] - lp[:, 0])
 
 
+def proba_method(model) -> str:
+    """predict_log_proba for Naive Bayes (its probabilities round to exactly 0 or 1, its log-probs do
+    not); predict_proba for the others, whose log-probs would only be log(proba), with log(0) warnings."""
+    from sklearn.naive_bayes import GaussianNB
+
+    final = model.steps[-1][1] if hasattr(model, "steps") else model
+    return "predict_log_proba" if isinstance(final, GaussianNB) else "predict_proba"
+
+
+def to_log_proba(out: np.ndarray, method: str) -> np.ndarray:
+    if method == "predict_log_proba":
+        return out
+    with np.errstate(divide="ignore"):
+        return np.log(out)
+
+
 def log_odds(model, X) -> np.ndarray:
     """Calibration score of a fitted classifier: asinh of its log-odds of being correct."""
-    with np.errstate(divide="ignore"):
-        return log_odds_from_log_proba(model.predict_log_proba(X))
+    m = proba_method(model)
+    return log_odds_from_log_proba(to_log_proba(getattr(model, m)(X), m))
 
 
 def sigmoid(z: np.ndarray) -> np.ndarray:
