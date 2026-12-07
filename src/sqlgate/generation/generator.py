@@ -180,13 +180,17 @@ def generate_run(
     base_seed: int,
     batch_size: int = 64,
     log: Callable[[str], None] = print,
+    extra_settings: dict[str, Any] | None = None,
 ) -> Path:
-    """Generate for every question not yet saved in out_dir. Returns the path of candidates.jsonl."""
+    """Generate for every question not yet saved in out_dir. Returns the path of candidates.jsonl.
+
+    `extra_settings` are added to the run's settings in meta.json (e.g. a repair round's prompt version
+    and source run); they override the defaults and must also match on resume."""
     if batch_size < 1:
         raise ValueError("batch_size must be at least 1")
     out_dir = Path(out_dir)
     (out_dir / PARTS).mkdir(parents=True, exist_ok=True)
-    settings = run_settings(gen_cfg, base_seed)
+    settings = {**run_settings(gen_cfg, base_seed), **(extra_settings or {})}
     env = backend.info()
     _check_or_write_meta(out_dir, settings, env)
     session_gpu = env.get("gpu") or env.get("backend")  # recorded per batch: a run may be resumed elsewhere

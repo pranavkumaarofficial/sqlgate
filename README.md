@@ -78,7 +78,8 @@ flowchart TD
     classDef done fill:#d4edda,stroke:#28a745,color:#000
     classDef todo fill:#eceff1,stroke:#90a4ae,color:#000
     class B,R,L,F,E,G,S,X,T,M done
-    class C,D,A,D2 todo
+    class C,D done
+    class A,D2 todo
 ```
 
 **Where each part lives and runs:**
@@ -93,8 +94,8 @@ flowchart TD
 | Answer selector | `src/sqlgate/selection/` | laptop | ✅ |
 | Feature extractor | `src/sqlgate/features/` | laptop | ✅ |
 | Reliability classifier | `src/sqlgate/models/` | laptop | ✅ trained and compared (Step 5) |
-| Decision gate | `src/sqlgate/decision/` | laptop | ⬜ |
-| Repair agent | `src/sqlgate/agent/` | **Colab GPU** (uses the LLM) | ⬜ |
+| Decision gate | `src/sqlgate/decision/` | laptop | ✅ |
+| Repair agent | `src/sqlgate/agent/` | **Colab GPU** (uses the LLM) | 🟡 built, GPU run pending |
 | API and dashboard | `src/sqlgate/api/`, `src/sqlgate/dashboard/` | laptop + GPU for the LLM | ⬜ |
 
 > The diagram is written in [Mermaid](https://mermaid.js.org/). GitHub renders it automatically. In
@@ -122,8 +123,8 @@ flowchart TD
 | 3 | Execute candidates, select an answer, label it | ✅ Done |
 | 4 | Extract reliability features | ✅ Done |
 | 5 | Train and compare classifiers | ✅ Done |
-| 6 | Decision gate (serve / verify / abstain) | ⏳ Next |
-| 7 | Repair agent | ⬜ |
+| 6 | Decision gate (serve / repair / abstain) | ✅ Done |
+| 7 | Repair agent | 🟡 Built; GPU run pending |
 | 8 | Experiments 1–5 | ⬜ |
 | 9 | API and dashboard | ⬜ |
 
@@ -175,7 +176,7 @@ Things to know:
 
 Run the steps in order. Each one says **why** it exists, **how** to run it, and **what you should see**.
 
-**Everything so far, in one go** (~17 minutes on a laptop, after [setup](#31-local-machine); no GPU):
+**Everything so far, in one go** (~18 minutes on a laptop, after [setup](#31-local-machine); no GPU):
 ```bash
 python scripts/01_download_bird.py       # Step 1.1  data
 python scripts/02_reference_results.py   # Step 1.3  reference answers
@@ -184,7 +185,9 @@ gh release download data-full_v2 -p full_v2.zip && unzip full_v2.zip -d data/gen
 python scripts/05_execute_and_label.py   # Step 3    execute, select, label
 python scripts/06_extract_features.py    # Step 4    feature table
 python scripts/07_train_classifiers.py    # Step 5    classifiers vs baselines (~1 min)
-python -m pytest -q                      # expect: 106 passed
+python scripts/07b_decision_gate.py       # Step 6    decision gate (~1 min)
+python scripts/07c_repair.py prepare      # Step 7    repair prompts (~30 s; the GPU part is below)
+python -m pytest -q                      # expect: 116 passed
 ```
 
 **Get the generated queries (Step 2 output) without a GPU.** The full run is published as a GitHub
@@ -947,6 +950,139 @@ What it means:
   Without the question–SQL fit group the score is unchanged (0.883). These are descriptive previews
   of Experiment 2, not used to choose features.
 
+### Step 6 – Decision gate (serve / repair / abstain)
+
+**Why:** turn P(correct) into an action. Confident answers are served, the rest go to the repair
+agent (Step 7), and the system abstains if repair cannot make them trustworthy. The serve threshold
+sets the trade-off between answering more questions (coverage) and answering wrongly (risk).
+
+**Run** (laptop, ~1 min; needs Steps 3 and 4):
+```bash
+python scripts/07b_decision_gate.py
+python -m pytest tests/test_gate.py -q      # expect: 5 passed
+```
+Settings are under `gate:` in [configs/default.yaml](configs/default.yaml): the risk target (10%), the
+threshold method, the model (`auto`), and an optional `abstain_below`.
+
+**How it works** (code in [src/sqlgate/decision/gate.py](src/sqlgate/decision/gate.py)):
+- **The model is chosen without the test database.** With `model: auto`, each fold fits all five
+  classifiers on its 10 training databases and keeps the one with the best out-of-fold ROC-AUC.
+  Random forest won 9 folds and logistic regression 2, matching their tie in Step 5.
+- **The serve threshold is chosen on the training databases' out-of-fold probabilities:**
+  - `empirical`: the lowest P whose served error is ≤ the target;
+  - `ucb`: the lowest P whose served error is ≤ the target with 95% confidence (Clopper–Pearson).
+    It is more conservative.
+- **`decide(p)`:** P ≥ threshold → serve. Otherwise → repair, or abstain at once if P <
+  `abstain_below`, which is off by default. Until Step 7 exists, "repair" counts as abstaining.
+- **The deployable gate** is fitted on all 11 databases and saved as
+  `results/gate/full_v2/gate.joblib` (`DecisionGate.load(...).decide(feature_table)`). Its settings
+  are in `gate.json`: random forest, serve threshold 0.821.
+
+**Output** in `results/gate/full_v2/`: `decisions.csv` (per question), `gate_metrics.csv`, `per_db.csv`,
+`gate.joblib`, `gate.json`, `summary.txt`.
+
+**Results (2026-12-07) on unseen databases.** Serving everything gives 100% coverage at 46.3% error.
+
+| Gate | Target | Coverage | Served error | Databases over target |
+|---|---|---|---|---|
+| **SQLGate, empirical** | 10% | **30.8%** | **9.7%** | 6 / 11 (worst 20.0%) |
+| SQLGate, ucb | 10% | 18.1% | 10.4% | 5 / 11 (worst 22.2%) |
+| SQLGate, empirical | 5% / 15% / 20% | 7.6% / 46.9% / 56.1% | 6.9% / 15.6% / 20.1% | |
+| Agreement alone | 10% | 0% | – | |
+| Agreement alone | 20% | 18.8% | 27.7% | 5 / 5 |
+| Mean log-prob alone | 10% | 1.7% | 15.4% | |
+
+What it means:
+- **The pooled target is met.** At 10%, the gate answers 472 of 1,534 questions (31%), and 46 of
+  them are wrong (9.7%). Neither one-signal baseline can serve anything useful at this target.
+- **Per database, the target is not guaranteed.** The threshold is stable across folds (0.82–0.85),
+  but served error ranges from 0% to 20%. This is the same base-rate shift seen in Step 5: a new
+  database can be harder than the training ones. Some of it is small numbers: california_schools
+  serves 5 answers, so one error is 20%.
+- **The UCB threshold does not fix this.** It halves coverage (31% → 18%) and still misses the target
+  on 5 databases, because its confidence bound assumes the new database looks like the training
+  ones. The empirical threshold stays the default.
+
+**What goes to repair** (1,062 questions, 69%, at the 10% setting). This is the data the Step 7
+design should start from:
+
+| Group | n | Share | Implication for repair |
+|---|---|---|---|
+| Already correct, withheld by the gate | 398 | 37% | repair must not break these: needs a strict acceptance rule |
+| Wrong, but another of the 5 samples was right | 125 | 12% | fixable by choosing a different sample, no new SQL needed |
+| Wrong, and no sample was right | 539 | 51% | needs genuinely new SQL |
+
+### Step 7 – Repair agent
+
+**Why:** 69% of questions are not served at the 10% risk target. Repair gives the model a second,
+better-informed try at those questions: its earlier attempts, what went wrong with them, and facts
+looked up in the database. The same gate then decides whether to trust the new answer.
+
+**Design.** These are proposals for the team: CLAUDE.md §10 leaves the repair design and its
+acceptance rule open.
+- **The tools run in a fixed order, not by the model's choice** ([src/sqlgate/agent/tools.py](src/sqlgate/agent/tools.py)).
+  A 7B model is unreliable at calling tools, and a fixed procedure is reproducible. All tools are
+  read-only:
+  - closest real names for a missing column or table, searched in every table;
+  - where a quoted value actually occurs, and how it is spelled (`'blue'` is stored as `'Blue'`);
+  - BIRD's column descriptions for the columns the query uses.
+- **Repair prompt** ([repair_agent.py](src/sqlgate/agent/repair_agent.py)):
+  - the first prompt's schema, hint and question, so vLLM's prefix cache still applies;
+  - up to 3 distinct earlier attempts, the served one first, each with its SQL, vote count and outcome
+    (error / no rows / shape and first rows);
+  - a list of checks: missing names → similar names, value spelled differently, integer division,
+    several columns, NULLs, samples disagree, column notes.
+  - The model is told to return an earlier query unchanged if it is right. This matters because 37%
+    of the repaired questions are already correct.
+- **Acceptance.** Each repair is run like the first pass: 5 samples + 1 greedy query. So the repaired
+  answer has every feature, and the same per-fold gate and threshold re-check it. This is the
+  "re-sample around the repair" option from CLAUDE.md §8.
+- **Bounded.** One round = one generation per question. Questions still not trusted can go to another
+  round; `agent.max_repair_attempts: 3` caps the rounds.
+- **No leakage.** The agent sees only the question, hint, schema, database and earlier attempts. A
+  test fails if agent code imports the labeler or reads `gold_sql` / `difficulty`.
+- **Prompts fit the model.** A prompt over `max_model_len − max_new_tokens` is shortened: column notes
+  are dropped first, then extra attempts, then the SQL is cut.
+
+**Run.** It has three parts; only the middle one needs a GPU.
+
+1. **Laptop:** prepare the repair prompts (~30 s; needs Step 6).
+   ```bash
+   python scripts/07c_repair.py prepare               # -> data/repair/repair_r1/prompts.jsonl (9 MB)
+   python scripts/07c_repair.py prepare --show 1471   # print one question's repair prompt
+   ```
+   Result (2026-12-07): 1,062 prompts with a median of 2,528 tokens; all fit, and 8 were shortened.
+   Checks added: column notes 1,006, missing names 580, samples disagree 509, several columns 452,
+   NULLs 121, other errors 86, value not found 84, ambiguous column 62, integer division 39, value
+   spelled differently 12.
+
+2. **Colab GPU** (~45–60 min on a T4: prompts are longer; the full first pass took 55 min for 1,534 questions). Upload
+   `prompts.jsonl` to `MyDrive/sqlgate/repair/repair_r1/`. Run cells 1–4 of the notebook (GPU,
+   Drive, clone, install; BIRD is not needed), then:
+   ```python
+   !python scripts/07c_repair.py generate --run-name repair_r1 \
+       --prompts {DRIVE}/repair/repair_r1/prompts.jsonl --out-root {DRIVE}/generations
+   ```
+   It is resumable like Step 2: if the VM dies, run it again, from any teammate's account. The
+   clone must include this code, so the branch has to be pushed first.
+
+3. **Laptop:** copy `MyDrive/sqlgate/generations/repair_r1/` to `data/generations/repair_r1/`, then:
+   ```bash
+   python scripts/05_execute_and_label.py --run repair_r1
+   python scripts/06_extract_features.py --run repair_r1
+   python scripts/07d_recheck_repairs.py --run repair_r1   # -> results/repair/repair_r1/
+   ```
+   The report compares four policies: serve everything / gate only / gate + repair re-checked /
+   gate + repair always served. It also shows the repair's effect (wrong → right, right → wrong),
+   the error among accepted repairs against the 10% target, and GPU seconds per question. Those are
+   the Experiment 5 numbers for these questions.
+
+```bash
+python -m pytest tests/test_agent.py -q      # expect: 5 passed
+```
+Tested end to end on a laptop with the fake model (prepare → generate → execute → features →
+re-check, and a chained round 2). **No real repair results yet:** the GPU run is pending.
+
 ---
 
 ## 5. The dataset
@@ -1013,8 +1149,8 @@ thrombosis_prediction, toxicology). Difficulty: 860 simple / 443 moderate / 231 
 | `src/sqlgate/selection/` | majority-vote answer selection ✅ |
 | `src/sqlgate/features/` | reliability features (5 groups) ✅ |
 | `src/sqlgate/models/` | classifiers, training, calibration, evaluation ✅ |
-| `src/sqlgate/decision/` | serve / verify / abstain gate |
-| `src/sqlgate/agent/` | repair agent and its tools |
+| `src/sqlgate/decision/` | serve / repair / abstain gate ✅ |
+| `src/sqlgate/agent/` | repair agent and its tools ✅ (GPU run pending) |
 | `src/sqlgate/api/`, `src/sqlgate/dashboard/` | FastAPI service and Streamlit dashboard |
 | `tests/` | tests (`python -m pytest -q`) |
 | `results/` | figures and tables for the report (not committed) |
