@@ -77,8 +77,9 @@ flowchart TD
 
     classDef done fill:#d4edda,stroke:#28a745,color:#000
     classDef todo fill:#eceff1,stroke:#90a4ae,color:#000
-    class B,R,L,F,E,G,S done
-    class X,C,D,A,D2,T,M todo
+    class B,R,L,F,E,G,S,X,T,M done
+    class C,D done
+    class A,D2 todo
 ```
 
 **Where each part lives and runs:**
@@ -91,10 +92,10 @@ flowchart TD
 | Database folds | `src/sqlgate/data/splits.py` | laptop | ✅ |
 | Candidate generator | `src/sqlgate/generation/` | **Colab GPU** | ✅ |
 | Answer selector | `src/sqlgate/selection/` | laptop | ✅ |
-| Feature extractor | `src/sqlgate/features/` | laptop | ⬜ |
-| Reliability classifier | `src/sqlgate/models/` | laptop | ⬜ |
-| Decision gate | `src/sqlgate/decision/` | laptop | ⬜ |
-| Repair agent | `src/sqlgate/agent/` | **Colab GPU** (uses the LLM) | ⬜ |
+| Feature extractor | `src/sqlgate/features/` | laptop | ✅ |
+| Reliability classifier | `src/sqlgate/models/` | laptop | ✅ trained and compared (Step 5) |
+| Decision gate | `src/sqlgate/decision/` | laptop | ✅ |
+| Repair agent | `src/sqlgate/agent/` | **Colab GPU** (uses the LLM) | 🟡 built, GPU run pending |
 | API and dashboard | `src/sqlgate/api/`, `src/sqlgate/dashboard/` | laptop + GPU for the LLM | ⬜ |
 
 > The diagram is written in [Mermaid](https://mermaid.js.org/). GitHub renders it automatically. In
@@ -120,10 +121,10 @@ flowchart TD
 | 2.4 | ↳ Pilot run on 100 questions | ✅ Done |
 | 2.5 | ↳ Full run on 1,534 questions | ✅ Done (release `data-full_v2`) |
 | 3 | Execute candidates, select an answer, label it | ✅ Done |
-| 4 | Extract reliability features | ⏳ Next |
-| 5 | Train and compare classifiers | ⬜ |
-| 6 | Decision gate (serve / verify / abstain) | ⬜ |
-| 7 | Repair agent | ⬜ |
+| 4 | Extract reliability features | ✅ Done |
+| 5 | Train and compare classifiers | ✅ Done |
+| 6 | Decision gate (serve / repair / abstain) | ✅ Done |
+| 7 | Repair agent | 🟡 Built; GPU run pending |
 | 8 | Experiments 1–5 | ⬜ |
 | 9 | API and dashboard | ⬜ |
 
@@ -175,12 +176,18 @@ Things to know:
 
 Run the steps in order. Each one says **why** it exists, **how** to run it, and **what you should see**.
 
-**Everything so far, in one go** (~5 minutes on a laptop, after [setup](#31-local-machine)):
+**Everything so far, in one go** (~18 minutes on a laptop, after [setup](#31-local-machine); no GPU):
 ```bash
 python scripts/01_download_bird.py       # Step 1.1  data
 python scripts/02_reference_results.py   # Step 1.3  reference answers
 python scripts/03_make_folds.py          # Step 1.4  folds
-python -m pytest -q                      # expect: 79 passed
+gh release download data-full_v2 -p full_v2.zip && unzip full_v2.zip -d data/generations/   # Step 2 output
+python scripts/05_execute_and_label.py   # Step 3    execute, select, label
+python scripts/06_extract_features.py    # Step 4    feature table
+python scripts/07_train_classifiers.py    # Step 5    classifiers vs baselines (~1 min)
+python scripts/07b_decision_gate.py       # Step 6    decision gate (~1 min)
+python scripts/07c_repair.py prepare      # Step 7    repair prompts (~30 s; the GPU part is below)
+python -m pytest -q                      # expect: 116 passed
 ```
 
 **Get the generated queries (Step 2 output) without a GPU.** The full run is published as a GitHub
@@ -795,6 +802,287 @@ By database, majority accuracy ranges from **14.2%** (`financial`, 54% challengi
   columns, one row per group instead of one row), integer division (`COUNT(x) / 12` gives `1`, not
   `1.42`), sorting without excluding NULLs, a wrong filter value.
 
+### Step 4 – Reliability features
+
+**Why:** the classifier needs, for every question, numbers that describe how trustworthy the served
+answer looks, using **only what SQLGate has at inference time**.
+
+**Run** (laptop, ~5 s; needs Step 3):
+```bash
+python scripts/06_extract_features.py
+python -m pytest tests/test_features.py -q      # expect: 9 passed
+```
+
+**Output** in `data/features/full_v2/`:
+
+| File | Contents |
+|---|---|
+| `features.csv` | one row per question: `question_id`, `db_id`, `fold` (IDs for splitting, not features) + 75 features. **No labels**: join `labels.csv` from Step 3 only for training and evaluation |
+| `feature_groups.json` | group name → feature columns, for the ablation (Experiment 2) |
+| `summary.txt` | the report below |
+
+**The 75 features, in 5 groups** (code in [src/sqlgate/features/](src/sqlgate/features/)):
+
+| Group | n | Features |
+|---|---|---|
+| Execution ([execution.py](src/sqlgate/features/execution.py)) | 13 | success rate of the 5 samples; schema / timeout / other error counts; empty-result rate; mean run time; served answer: exists, empty, rows (log), columns, single value, NULL in the first rows, run time |
+| Agreement ([agreement.py](src/sqlgate/features/agreement.py)) | 11 | largest group, its share, 2nd-largest group, margin between them, number of distinct results, valid samples, result entropy, tie; greedy query ran / agrees with the served answer; distinct SQL texts |
+| Confidence ([confidence.py](src/sqlgate/features/confidence.py)) | 14 | served SQL: mean / min token log-prob, share of top-1 tokens, mean / min top-1 vs top-2 margin, mean / max top-5 entropy, length, cut off; mean / min log-prob and entropy over all 5 samples; greedy query's mean / min log-prob |
+| SQL structure ([structure.py](src/sqlgate/features/structure.py), sqlglot) | 20 | parses; length; tables, joins, subqueries, aggregates, conditions, selected columns, literals; GROUP BY, ORDER BY, LIMIT, HAVING, DISTINCT, CASE, CAST, LIKE, UNION, window; **integer division** (a `/` where neither side is real) |
+| Question–SQL fit ([consistency.py](src/sqlgate/features/consistency.py)) | 17 | question asks for a count / per-group / superlative / percentage / average / distinct values, and whether the SQL lacks the matching construct; evidence's quoted values: count, share found in the SQL, found only with different case (`'blue'` vs `'Blue'`); has evidence; question length |
+
+**Design rules:**
+- **No leakage.** Feature code never reads labels, reference answers, gold SQL or difficulty. A test
+  parses every feature module and fails if it imports the labeler or touches `gold_sql` / `difficulty`.
+- **Same served answer as Step 3.** The table re-runs the Step 3 selector; the script checks its
+  agreement column matches `selection.csv`.
+- **Confidence is measured on the SQL tokens only,** not on the ```` ```sql ```` fence around them,
+  which the model writes with near-certainty and would only dilute the averages.
+- **No usable sample (88 questions):** `has_served = 0`, served-result features are 0, and the
+  SQL-based features describe the most confident sample. No missing values anywhere.
+- **The greedy query is a feature source** (`greedy_agrees`, `conf_greedy_*`). It is generated anyway
+  for the Experiment 5 baseline, so it is available at inference time.
+
+**Results (2026-12-06):** 1,534 rows × 75 features, no missing values. One constant column,
+`sql_has_union`: only 2 of 7,670 sampled queries use `UNION`, and neither was served. It is kept so
+the columns stay fixed; constant columns carry no information and the classifiers ignore them.
+
+*Leakage check:* each feature's ROC-AUC alone against the label, over all questions. It only looks
+for features that are suspiciously good (> 0.95); it is **not** used to choose features (that would
+tune on the test folds). None is above 0.95. Strongest: `agree_margin` 0.795, `agree_top` 0.793,
+`conf_served_mean_lp` 0.706, `conf_greedy_mean_lp` 0.686, `greedy_agrees` 0.680; below 0.5 means
+"more of it, more likely wrong": `conf_served_mean_entropy` 0.285, `sql_n_distinct` 0.299, length 0.31.
+
+*Targeted features:* the integer-division flag fires on 41 questions, and only 4.9% of those are
+correct. A served empty result is never correct (95 questions).
+
+**Note on reproducing Step 3 on another machine:** labels depend on which candidate queries finish
+within the 30 s limit, so a slower or faster laptop can change a handful of them. Rebuilt on a
+second laptop, Step 3 gave 53.7% majority / 51.0% greedy (10 timeouts) against the 53.6% / 50.8%
+above (16 timeouts). Train and report from **one** copy of `data/executions/full_v2/`.
+
+### Step 5 – Train and compare classifiers
+
+**Why:** this is the core of the project. A classifier reads a question's 75 features and predicts
+P(served answer is correct). It has to beat the two one-signal gates (agreement alone, log-prob
+alone) on databases it has never seen, and its probabilities must be trustworthy enough to set a
+serving threshold on.
+
+**Run** (laptop, ~1 min; needs Steps 3 and 4):
+```bash
+python scripts/07_train_classifiers.py                          # all 7 models, Platt calibration
+python scripts/07_train_classifiers.py --calibration isotonic   # the other calibration
+python -m pytest tests/test_models.py -q                         # expect: 6 passed
+```
+
+**Output** in `results/classifiers/full_v2/<calibration>/` (not committed; regenerate with the command):
+
+| File | Contents |
+|---|---|
+| `predictions.csv` | per model and question: label, uncalibrated and calibrated P(correct), the fold's serving threshold |
+| `metrics.csv` | pooled metrics over all 1,534 out-of-database predictions, per model (Experiment 1) |
+| `per_fold.csv` | the same metrics per test database (Experiment 3) |
+| `params.json` | hyperparameters chosen by inner CV, per model and fold |
+| `summary.txt` | the report summarised below |
+
+**How each fold is trained** (code in [src/sqlgate/models/](src/sqlgate/models/)). For each of the 11
+test databases, using **only the other 10**:
+1. choose hyperparameters by inner leave-one-database-out CV on ROC-AUC (small grids, [classifiers.py](src/sqlgate/models/classifiers.py));
+2. get out-of-fold scores on the 10 training databases with those settings (inner LODO again);
+3. fit the calibrator (Platt by default) on those out-of-fold scores;
+4. choose the serving threshold: the lowest P(correct) whose served error rate on those out-of-fold scores is ≤ 10% (`gate.target_risk`);
+5. refit on all 10 databases and score the test database once.
+
+The test database's labels are used only to compute the reported numbers. A test checks the test
+database never reaches tuning, calibration or the threshold. The two **baselines** are a logistic
+regression on one feature (`agree_top`, `conf_served_mean_lp`). They are calibrated the same way, and
+they rank exactly like the raw feature.
+
+*Calibration detail:* the calibrator is fitted on asinh(log-odds) from `predict_log_proba`, not on
+probabilities. Naive Bayes gives probabilities of exactly 0 or 1 for 73% of questions. Calibrating
+those probabilities tied the questions and cut its ROC-AUC from 0.83 to 0.77. asinh keeps the order
+and stops a few very confident wrong answers from flattening the Platt fit. Monotone calibration
+never changes the ranking within a fold, so per-database ROC-AUC and the served sets do not depend
+on this choice.
+
+**Results (2026-12-07), Platt.** "Pooled" means over all 1,534 out-of-database predictions. AURC is
+lower = better (0.129 for a perfect ranking, about 0.463 for a random one). Coverage and risk
+describe serving P ≥ the threshold chosen in training.
+
+| Model | ROC-AUC | PR-AUC | Brier | ECE | AURC | Coverage | Served error |
+|---|---|---|---|---|---|---|---|
+| Baseline: agreement | 0.772 | 0.735 | 0.180 | 0.023 | 0.299 | 0.0% | – |
+| Baseline: mean log-prob | 0.693 | 0.709 | 0.220 | 0.025 | 0.318 | 1.7% | 15.4% |
+| Naive Bayes | 0.819 | 0.807 | 0.179 | 0.090 | 0.247 | 8.1% | 12.0% |
+| Logistic regression | 0.879 | 0.875 | 0.139 | 0.028 | 0.203 | 28.8% | 10.2% |
+| Decision tree | 0.809 | 0.770 | 0.179 | 0.082 | 0.271 | 19.1% | 14.7% |
+| **Random forest** | **0.882** | **0.882** | **0.139** | 0.031 | **0.199** | **32.1%** | **8.9%** |
+| MLP | 0.864 | 0.854 | 0.147 | 0.026 | 0.216 | 26.1% | 11.7% |
+
+What it means:
+- **Every classifier beats both baselines** (paired bootstrap, 95% interval above zero). Random forest
+  and logistic regression beat them on **all 11** unseen databases. The best gain over agreement
+  alone is +0.11 ROC-AUC.
+- **Random forest and logistic regression are tied**: +0.003 ROC-AUC, interval [−0.006, +0.011].
+  Logistic regression is simpler and has the tighter spread across databases (sd 0.036 vs 0.044).
+- **Agreement alone cannot serve anything at ≤ 10% error.** Even 5/5 agreement is correct only
+  79.5% of the time. The classifier serves about 30% of questions at about 10% error, against 53.7%
+  overall accuracy. That headroom is what the gate (Step 6) and repair (Step 7) build on.
+- **The coverage target is met on average, not per database.** Realised error at the training
+  threshold ranges from 0% (financial) to 22% (thrombosis_prediction).
+- **Calibration does not transfer evenly across databases.** Pooled ECE is ~0.03, but the
+  per-database mean is ~0.09. Accuracy per database ranges from 14% (financial) to 85% (superhero),
+  and a model trained on the other 10 cannot know a new database's base rate.
+- **Isotonic** calibration slightly lowers ROC-AUC (ties) and overshoots the risk target (LR
+  coverage 34.7% at 11.5% error). Platt stays the default.
+
+*Checks that the gain is not leakage:*
+- with labels shuffled, logistic regression scores ROC-AUC 0.48;
+- on the 1,351 questions with a non-empty served answer, it scores 0.84 (agreement 0.76);
+- among questions where all 5 samples agree, it still separates right from wrong at 0.78.
+
+*What the model leans on:*
+- **Result shape matters.** Served answers with 1 column are right 66% of the time; with 4 or more,
+  5%. Of the 622 wrong served answers, 176 have a different number of columns from the gold answer,
+  and 114 of those have *extra* columns. BIRD's strict rule counts these as wrong. So part of the
+  gate's skill is predicting that strictness, not only wrong SQL (see the pitfalls in CLAUDE.md).
+- Removing a whole feature group costs the most for execution (0.88 → 0.83), then agreement (0.86).
+  Without the question–SQL fit group the score is unchanged (0.883). These are descriptive previews
+  of Experiment 2, not used to choose features.
+
+### Step 6 – Decision gate (serve / repair / abstain)
+
+**Why:** turn P(correct) into an action. Confident answers are served, the rest go to the repair
+agent (Step 7), and the system abstains if repair cannot make them trustworthy. The serve threshold
+sets the trade-off between answering more questions (coverage) and answering wrongly (risk).
+
+**Run** (laptop, ~1 min; needs Steps 3 and 4):
+```bash
+python scripts/07b_decision_gate.py
+python -m pytest tests/test_gate.py -q      # expect: 5 passed
+```
+Settings are under `gate:` in [configs/default.yaml](configs/default.yaml): the risk target (10%), the
+threshold method, the model (`auto`), and an optional `abstain_below`.
+
+**How it works** (code in [src/sqlgate/decision/gate.py](src/sqlgate/decision/gate.py)):
+- **The model is chosen without the test database.** With `model: auto`, each fold fits all five
+  classifiers on its 10 training databases and keeps the one with the best out-of-fold ROC-AUC.
+  Random forest won 9 folds and logistic regression 2, matching their tie in Step 5.
+- **The serve threshold is chosen on the training databases' out-of-fold probabilities:**
+  - `empirical`: the lowest P whose served error is ≤ the target;
+  - `ucb`: the lowest P whose served error is ≤ the target with 95% confidence (Clopper–Pearson).
+    It is more conservative.
+- **`decide(p)`:** P ≥ threshold → serve. Otherwise → repair, or abstain at once if P <
+  `abstain_below`, which is off by default. Until Step 7 exists, "repair" counts as abstaining.
+- **The deployable gate** is fitted on all 11 databases and saved as
+  `results/gate/full_v2/gate.joblib` (`DecisionGate.load(...).decide(feature_table)`). Its settings
+  are in `gate.json`: random forest, serve threshold 0.821.
+
+**Output** in `results/gate/full_v2/`: `decisions.csv` (per question), `gate_metrics.csv`, `per_db.csv`,
+`gate.joblib`, `gate.json`, `summary.txt`.
+
+**Results (2026-12-07) on unseen databases.** Serving everything gives 100% coverage at 46.3% error.
+
+| Gate | Target | Coverage | Served error | Databases over target |
+|---|---|---|---|---|
+| **SQLGate, empirical** | 10% | **30.8%** | **9.7%** | 6 / 11 (worst 20.0%) |
+| SQLGate, ucb | 10% | 18.1% | 10.4% | 5 / 11 (worst 22.2%) |
+| SQLGate, empirical | 5% / 15% / 20% | 7.6% / 46.9% / 56.1% | 6.9% / 15.6% / 20.1% | |
+| Agreement alone | 10% | 0% | – | |
+| Agreement alone | 20% | 18.8% | 27.7% | 5 / 5 |
+| Mean log-prob alone | 10% | 1.7% | 15.4% | |
+
+What it means:
+- **The pooled target is met.** At 10%, the gate answers 472 of 1,534 questions (31%), and 46 of
+  them are wrong (9.7%). Neither one-signal baseline can serve anything useful at this target.
+- **Per database, the target is not guaranteed.** The threshold is stable across folds (0.82–0.85),
+  but served error ranges from 0% to 20%. This is the same base-rate shift seen in Step 5: a new
+  database can be harder than the training ones. Some of it is small numbers: california_schools
+  serves 5 answers, so one error is 20%.
+- **The UCB threshold does not fix this.** It halves coverage (31% → 18%) and still misses the target
+  on 5 databases, because its confidence bound assumes the new database looks like the training
+  ones. The empirical threshold stays the default.
+
+**What goes to repair** (1,062 questions, 69%, at the 10% setting). This is the data the Step 7
+design should start from:
+
+| Group | n | Share | Implication for repair |
+|---|---|---|---|
+| Already correct, withheld by the gate | 398 | 37% | repair must not break these: needs a strict acceptance rule |
+| Wrong, but another of the 5 samples was right | 125 | 12% | fixable by choosing a different sample, no new SQL needed |
+| Wrong, and no sample was right | 539 | 51% | needs genuinely new SQL |
+
+### Step 7 – Repair agent
+
+**Why:** 69% of questions are not served at the 10% risk target. Repair gives the model a second,
+better-informed try at those questions: its earlier attempts, what went wrong with them, and facts
+looked up in the database. The same gate then decides whether to trust the new answer.
+
+**Design.** These are proposals for the team: CLAUDE.md §10 leaves the repair design and its
+acceptance rule open.
+- **The tools run in a fixed order, not by the model's choice** ([src/sqlgate/agent/tools.py](src/sqlgate/agent/tools.py)).
+  A 7B model is unreliable at calling tools, and a fixed procedure is reproducible. All tools are
+  read-only:
+  - closest real names for a missing column or table, searched in every table;
+  - where a quoted value actually occurs, and how it is spelled (`'blue'` is stored as `'Blue'`);
+  - BIRD's column descriptions for the columns the query uses.
+- **Repair prompt** ([repair_agent.py](src/sqlgate/agent/repair_agent.py)):
+  - the first prompt's schema, hint and question, so vLLM's prefix cache still applies;
+  - up to 3 distinct earlier attempts, the served one first, each with its SQL, vote count and outcome
+    (error / no rows / shape and first rows);
+  - a list of checks: missing names → similar names, value spelled differently, integer division,
+    several columns, NULLs, samples disagree, column notes.
+  - The model is told to return an earlier query unchanged if it is right. This matters because 37%
+    of the repaired questions are already correct.
+- **Acceptance.** Each repair is run like the first pass: 5 samples + 1 greedy query. So the repaired
+  answer has every feature, and the same per-fold gate and threshold re-check it. This is the
+  "re-sample around the repair" option from CLAUDE.md §8.
+- **Bounded.** One round = one generation per question. Questions still not trusted can go to another
+  round; `agent.max_repair_attempts: 3` caps the rounds.
+- **No leakage.** The agent sees only the question, hint, schema, database and earlier attempts. A
+  test fails if agent code imports the labeler or reads `gold_sql` / `difficulty`.
+- **Prompts fit the model.** A prompt over `max_model_len − max_new_tokens` is shortened: column notes
+  are dropped first, then extra attempts, then the SQL is cut.
+
+**Run.** It has three parts; only the middle one needs a GPU.
+
+1. **Laptop:** prepare the repair prompts (~30 s; needs Step 6).
+   ```bash
+   python scripts/07c_repair.py prepare               # -> data/repair/repair_r1/prompts.jsonl (9 MB)
+   python scripts/07c_repair.py prepare --show 1471   # print one question's repair prompt
+   ```
+   Result (2026-12-07): 1,062 prompts with a median of 2,528 tokens; all fit, and 8 were shortened.
+   Checks added: column notes 1,006, missing names 580, samples disagree 509, several columns 452,
+   NULLs 121, other errors 86, value not found 84, ambiguous column 62, integer division 39, value
+   spelled differently 12.
+
+2. **Colab GPU** (~45–60 min on a T4: prompts are longer; the full first pass took 55 min for 1,534 questions). Upload
+   `prompts.jsonl` to `MyDrive/sqlgate/repair/repair_r1/`. Run cells 1–4 of the notebook (GPU,
+   Drive, clone, install; BIRD is not needed), then:
+   ```python
+   !python scripts/07c_repair.py generate --run-name repair_r1 \
+       --prompts {DRIVE}/repair/repair_r1/prompts.jsonl --out-root {DRIVE}/generations
+   ```
+   It is resumable like Step 2: if the VM dies, run it again, from any teammate's account. The
+   clone must include this code, so the branch has to be pushed first.
+
+3. **Laptop:** copy `MyDrive/sqlgate/generations/repair_r1/` to `data/generations/repair_r1/`, then:
+   ```bash
+   python scripts/05_execute_and_label.py --run repair_r1
+   python scripts/06_extract_features.py --run repair_r1
+   python scripts/07d_recheck_repairs.py --run repair_r1   # -> results/repair/repair_r1/
+   ```
+   The report compares four policies: serve everything / gate only / gate + repair re-checked /
+   gate + repair always served. It also shows the repair's effect (wrong → right, right → wrong),
+   the error among accepted repairs against the 10% target, and GPU seconds per question. Those are
+   the Experiment 5 numbers for these questions.
+
+```bash
+python -m pytest tests/test_agent.py -q      # expect: 5 passed
+```
+Tested end to end on a laptop with the fake model (prepare → generate → execute → features →
+re-check, and a chained round 2). **No real repair results yet:** the GPU run is pending.
+
 ---
 
 ## 5. The dataset
@@ -859,10 +1147,10 @@ thrombosis_prediction, toxicology). Difficulty: 860 simple / 443 moderate / 231 
 | `src/sqlgate/labeling/` | answer comparison and labels ✅ |
 | `src/sqlgate/generation/` | prompts ✅, model backends ✅, resumable generator ✅ |
 | `src/sqlgate/selection/` | majority-vote answer selection ✅ |
-| `src/sqlgate/features/` | reliability features (5 groups) |
-| `src/sqlgate/models/` | classifiers, training, calibration, evaluation |
-| `src/sqlgate/decision/` | serve / verify / abstain gate |
-| `src/sqlgate/agent/` | repair agent and its tools |
+| `src/sqlgate/features/` | reliability features (5 groups) ✅ |
+| `src/sqlgate/models/` | classifiers, training, calibration, evaluation ✅ |
+| `src/sqlgate/decision/` | serve / repair / abstain gate ✅ |
+| `src/sqlgate/agent/` | repair agent and its tools ✅ (GPU run pending) |
 | `src/sqlgate/api/`, `src/sqlgate/dashboard/` | FastAPI service and Streamlit dashboard |
 | `tests/` | tests (`python -m pytest -q`) |
 | `results/` | figures and tables for the report (not committed) |

@@ -7,6 +7,7 @@ paths:
   generations: data/generations
   executions: data/executions       # Step 3 output: executions, selection, labels
   features: data/features
+  repair: data/repair                # Step 7: repair prompts (repair runs' generations go to paths.generations)
   splits: data/splits
   results: results
 
@@ -45,9 +46,14 @@ splits:
   scheme: leave_one_database_out    # 11 folds, one per database (see src/sqlgate/data/splits.py)
 
 classifiers: [naive_bayes, logistic_regression, decision_tree, random_forest, mlp]
+calibration: platt                  # platt or isotonic; fitted on training-fold out-of-fold scores only
 
 gate:
   target_risk: 0.10                 # max error rate among served answers
+  threshold_method: empirical       # empirical, or ucb (95% upper confidence bound on the error rate)
+  confidence: 0.95                  # for ucb
+  model: auto                       # auto = chosen among the classifiers by inner CV in each fold
+  abstain_below: null               # P below this abstains without repair; null = everything not served goes to repair
 
 agent:
   max_repair_attempts: 3
