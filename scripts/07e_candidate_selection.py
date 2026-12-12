@@ -21,6 +21,8 @@ Writes  results/candidate_selection/<run>/
           predictions.csv   per model and candidate: label, P(correct)
           questions.csv     per model and question: chosen candidate, its P and label, threshold, served
           metrics.csv       per model: selection accuracy, coverage and served error at the target
+          decisions.csv     serve / repair per question for --gate-model: the input to Step 7
+                            (07c_repair.py prepare --decisions ..., 07d --design candidate)
           summary.txt       the report printed at the end
 """
 
@@ -37,15 +39,10 @@ from sklearn.metrics import roc_auc_score
 
 from sqlgate.config import load_config
 from sqlgate.data.splits import leave_one_database_out
+from sqlgate.decision.candidate import pick_best
 from sqlgate.features.candidate import CANDIDATE_ID_COLUMNS
 from sqlgate.models.evaluate import aurc, threshold_for_risk
 from sqlgate.models.train import fit_gate
-
-
-def pick_best(q_ids: np.ndarray, p: np.ndarray) -> np.ndarray:
-    """Row positions of the highest-P candidate per question (first row on ties)."""
-    d = pd.DataFrame({"q": q_ids, "p": p, "pos": np.arange(len(p))})
-    return d.sort_values(["q", "p", "pos"], ascending=[True, False, True]).groupby("q")["pos"].first().to_numpy()
 
 
 def run_model(name, X, y, q_ids, db_ids, cand, seed, calibration, target_risk):
@@ -78,7 +75,11 @@ def main() -> int:
     parser.add_argument("--run", default="full_v2")
     parser.add_argument("--models", nargs="+", default=["logistic_regression", "random_forest"])
     parser.add_argument("--calibration", default="platt", choices=["platt", "isotonic"])
+    parser.add_argument("--gate-model", default="random_forest",
+                        help="model whose serve / repair decisions are written to decisions.csv (for Step 7)")
     args = parser.parse_args()
+    if args.gate_model not in args.models:
+        sys.exit(f"--gate-model {args.gate_model} must be one of --models {args.models}")
 
     cfg = load_config(args.config)
     seed, target = cfg["seed"], cfg["gate"]["target_risk"]
@@ -122,6 +123,26 @@ def main() -> int:
     m = pd.DataFrame(rows)
     m.to_csv(out_dir / "metrics.csv", index=False)
 
+    # Serve / repair per question for the repair agent (scripts/07c_repair.py prepare --decisions ...).
+    # Same columns as the Step 6 decisions that 07c and 07d read. Questions with no runnable candidate
+    # have nothing to serve and go to repair.
+    qs = all_q[args.models.index(args.gate_model)].set_index("question_id")
+    thr = qs.groupby("db_id")["threshold"].first()
+    dec = q_labels[["any_label"]].copy()
+    dec["db_id"] = df.groupby("question_id")["db_id"].first().reindex(dec.index)
+    folds = pd.read_csv(cfg["paths"]["splits"] / "folds.csv").set_index("question_id")
+    dec["db_id"] = dec["db_id"].fillna(folds["db_id"])
+    dec["fold"] = folds.loc[dec.index, "fold"]
+    dec["model"] = args.gate_model
+    dec["candidate"] = qs["candidate"].reindex(dec.index).astype("Int64")
+    dec["label"] = qs["label"].reindex(dec.index).fillna(0).astype(int)
+    dec["p_cal"] = qs["p_cal"].reindex(dec.index)
+    dec["threshold"] = dec["db_id"].map(thr)
+    dec["decision"] = np.where(dec["p_cal"].fillna(-1) >= dec["threshold"], "serve", "repair")
+    dec = dec.reset_index()[["question_id", "db_id", "fold", "model", "candidate", "label", "any_label",
+                             "p_cal", "threshold", "decision"]]
+    dec.to_csv(out_dir / "decisions.csv", index=False)
+
     out = io.StringIO()
     p = lambda *a: print(*a, file=out)  # noqa: E731
     p(f"Run {args.run}: {len(df)} candidates, {n_total} questions, target served error {target:.0%}, "
@@ -160,6 +181,12 @@ def main() -> int:
         after = moved["label"].to_numpy()
         p(f"  {name:20s} {len(moved):4d} questions: wrong->right {int(((before == 0) & (after == 1)).sum())}, "
           f"right->wrong {int(((before == 1) & (after == 0)).sum())}")
+
+    to_repair = dec[dec.decision == "repair"]
+    p(f"\nDecisions for Step 7 ({args.gate_model}) -> {out_dir / 'decisions.csv'}: serve {int((dec.decision == 'serve').sum())}, "
+      f"repair {len(to_repair)} (already correct {int(to_repair.label.sum())}, another sample correct "
+      f"{int(((to_repair.label == 0) & (to_repair.any_label == 1)).sum())}, none correct "
+      f"{int((to_repair.any_label == 0).sum())})")
 
     report = out.getvalue()
     (out_dir / "summary.txt").write_text(report, encoding="utf-8")

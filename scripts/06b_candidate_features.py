@@ -75,20 +75,21 @@ def main() -> int:
         p(f"  {g:12s} {len(cols):3d}")
     p(f"Missing values: {int(df[feats].isna().sum().sum())}")
 
-    y = labels["label"].to_numpy()
+    y = labels["label"].to_numpy(dtype=int)
     per_q = labels.groupby("question_id")["label"].max()
-    p(f"\nCandidates correct: {y.mean():.1%}. Questions with at least one correct candidate: "
-      f"{per_q.sum()} / {len(gens)} ({per_q.sum() / len(gens):.1%}, the ceiling for any selection)")
+    p(f"\nCandidates correct: {int(y.sum())} / {len(y)}. Questions with at least one correct candidate: "
+      f"{int(per_q.sum())} / {len(gens)} ({per_q.sum() / len(gens):.1%}, the ceiling for any selection)")
 
-    from sklearn.metrics import roc_auc_score
+    if len(set(y)) == 2:  # a small run (e.g. a repair round) can have only one class
+        from sklearn.metrics import roc_auc_score
 
-    aucs = {c: roc_auc_score(y, df[c]) for c in feats if df[c].nunique() > 1}
-    strength = sorted(aucs, key=lambda c: abs(aucs[c] - 0.5), reverse=True)
-    p("\nLeakage check (single-feature ROC-AUC over all candidates; not for feature selection):")
-    for c in strength[:10]:
-        p(f"  {c:28s} {aucs[c]:.3f}")
-    leaks = [c for c in aucs if max(aucs[c], 1 - aucs[c]) > LEAK_AUC]
-    p(f"Features above {LEAK_AUC}: {leaks or 'none'}")
+        aucs = {c: roc_auc_score(y, df[c]) for c in feats if df[c].nunique() > 1}
+        strength = sorted(aucs, key=lambda c: abs(aucs[c] - 0.5), reverse=True)
+        p("\nLeakage check (single-feature ROC-AUC over all candidates; not for feature selection):")
+        for c in strength[:10]:
+            p(f"  {c:28s} {aucs[c]:.3f}")
+        leaks = [c for c in aucs if max(aucs[c], 1 - aucs[c]) > LEAK_AUC]
+        p(f"Features above {LEAK_AUC}: {leaks or 'none'}")
 
     report = out.getvalue()
     (out_dir / "candidate_summary.txt").write_text(report, encoding="utf-8")

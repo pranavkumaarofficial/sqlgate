@@ -75,5 +75,7 @@ def build_candidate_table(
         q = questions[qid]
         for r in candidate_rows(q, generations[qid], executions[qid], tie_break):
             rows.append({"question_id": qid, "db_id": q.db_id, "fold": folds[qid], **r})
+    if not rows:  # no candidate ran in any question
+        return pd.DataFrame(columns=CANDIDATE_ID_COLUMNS)
     df = pd.DataFrame(rows)
     return df[CANDIDATE_ID_COLUMNS + [c for c in df.columns if c not in CANDIDATE_ID_COLUMNS]]

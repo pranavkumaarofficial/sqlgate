@@ -65,3 +65,11 @@ def test_table_has_ids_and_every_feature_in_a_group():
     feats = [c for c in df.columns if c not in CANDIDATE_ID_COLUMNS]
     assert sum(len(v) for v in feature_groups(feats).values()) == len(feats)
     assert not df[feats].isna().any().any()
+
+
+def test_pick_best_takes_highest_p_per_question_and_earlier_row_on_ties():
+    from sqlgate.decision.candidate import pick_best
+
+    q = np.array([7, 7, 7, 3, 3])
+    p = np.array([0.2, 0.9, 0.9, 0.4, 0.1])
+    assert list(pick_best(q, p)) == [3, 1]  # question 3 -> row 3; question 7 -> row 1 (tie with row 2)

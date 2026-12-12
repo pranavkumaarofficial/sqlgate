@@ -1133,8 +1133,23 @@ What it means:
 - **Gating is about the same either way.** With RF it serves slightly more at slightly lower error;
   with LR slightly less. The gain is in what is chosen, not in how much is served.
 - Candidate-level ROC-AUC: LR 0.863, RF 0.872.
-- The repair prompts (Step 7) are still built from the majority-vote gate. Rebuilding them from this
-  gate is an open decision (CLAUDE.md §10).
+
+**Repair from this gate** (Step 7 with the per-candidate gate). `07e` also writes
+`results/candidate_selection/full_v2/decisions.csv`: serve / repair per question for `--gate-model`
+(default `random_forest`). Step 7 reads it unchanged:
+```bash
+python scripts/07c_repair.py prepare --decisions results/candidate_selection/full_v2/decisions.csv   # laptop, ~30 s
+# Colab GPU: the same generate command as Step 7
+python scripts/05_execute_and_label.py --run repair_r1
+python scripts/06b_candidate_features.py --run repair_r1
+python scripts/07d_recheck_repairs.py --run repair_r1 --design candidate
+```
+`--design candidate` re-scores every repaired candidate with the per-candidate model of each fold (refitted
+on the other 10 databases' first-pass candidates), keeps the best one and applies the same fold threshold.
+Check: re-checking an unchanged copy of the first-pass answers gives the same choices and labels, and P
+within 0.04 (only the two run-time features change between executions).
+With the LR gate, 1,109 questions go to repair: 490 already correct, 75 where another sample is correct,
+544 where none is.
 
 ---
 
