@@ -1137,6 +1137,10 @@ What it means:
 **Repair from this gate** (Step 7 with the per-candidate gate). `07e` also writes
 `results/candidate_selection/full_v2/decisions.csv`: serve / repair per question for `--gate-model`
 (default `random_forest`). Step 7 reads it unchanged:
+
+**On Colab, all in one go:** [notebooks/02_repair_on_colab.ipynb](notebooks/02_repair_on_colab.ipynb) runs
+the RF gate, prompts, GPU generation and re-check, using the `data-full_v2` and `exec-full_v2` releases.
+The commands it runs:
 ```bash
 python scripts/07c_repair.py prepare --decisions results/candidate_selection/full_v2/decisions.csv   # laptop, ~30 s
 # Colab GPU: the same generate command as Step 7
