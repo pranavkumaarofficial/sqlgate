@@ -125,7 +125,8 @@ flowchart TD
 | 5 | Train and compare classifiers | ✅ Done |
 | 6 | Decision gate (serve / repair / abstain) | ✅ Done |
 | 7 | Repair agent | 🟡 Built; GPU run pending |
-| 8 | Experiments 1–5 | ⬜ |
+| 7b | Per-candidate scoring: the classifier picks which query to serve | ✅ Done |
+| 8 | Experiments 1–6 | ⬜ |
 | 9 | API and dashboard | ⬜ |
 
 ---
@@ -1082,6 +1083,58 @@ python -m pytest tests/test_agent.py -q      # expect: 5 passed
 ```
 Tested end to end on a laptop with the fake model (prepare → generate → execute → features →
 re-check, and a chained round 2). **No real repair results yet:** the GPU run is pending.
+
+### Step 7b – Per-candidate scoring (the classifier picks the query)
+
+**Why:** Steps 4–6 let majority vote pick the answer and the classifier only judge it. But on 124
+questions majority vote is wrong while another sample was right, and majority vote (53.6%) is 8.1 points below the oracle
+(61.7%, any of the 5 samples right). Here the classifier scores **every candidate** and the best one
+is served. Majority vote stays as the baseline (CLAUDE.md §2, §10).
+
+**Run** (needs Step 3; the training takes ~15 min on CPU, so run it on Colab):
+```bash
+python scripts/06b_candidate_features.py       # ~10 s -> data/features/full_v2/candidate_*.csv
+python scripts/07e_candidate_selection.py      # LR + RF -> results/candidate_selection/full_v2/
+python -m pytest tests/test_candidate.py -q    # expect: 4 passed
+```
+
+**How it works:**
+- **Features** ([features/candidate.py](src/sqlgate/features/candidate.py)): one row per candidate that ran
+  (6,310 rows from 1,446 questions; the other 88 have no runnable query and are never served). The
+  same five groups, describing that candidate, plus 5 agreement columns about where it stands: how
+  many samples share its result, its share, its gap to the largest group, its group's rank, whether
+  it is in the majority group. `greedy_agrees` compares the greedy query with this candidate.
+- **Labels** go to their own file, `candidate_labels.csv`: 1 if this candidate's result matches gold.
+- **Training:** the same Step 5 code (`fit_gate`), with rows grouped by database, so all candidates
+  of a question stay on the same side of every split. The serving threshold is chosen on the training
+  databases' out-of-fold scores **at question level**: pick each training question's best candidate,
+  then the lowest P whose served error is ≤ 10%.
+
+**Results (2026-12-12), unseen databases:**
+
+| How the answer is chosen | Accuracy |
+|---|---|
+| Greedy query | 50.8% |
+| Majority vote | 53.6% |
+| **Classifier picks, logistic regression** | **56.8%** |
+| Classifier picks, random forest | 56.1% |
+| Oracle (any of 5 right) | 61.7% |
+
+| Serving at ≤ 10% error | Coverage | Served error |
+|---|---|---|
+| Majority vote + gate, LR | 28.8% | 9.5% |
+| Majority vote + gate, RF | 31.2% | 10.5% |
+| Classifier picks + gate, LR | 27.7% | 10.4% |
+| **Classifier picks + gate, RF** | **32.0%** | **9.6%** |
+
+What it means:
+- **The classifier closes 40% of the gap to the oracle** (+3.2 points with LR). It picks a different
+  answer from majority vote on 154 questions: 59 wrong → right, 10 right → wrong.
+- **Gating is about the same either way.** With RF it serves slightly more at slightly lower error;
+  with LR slightly less. The gain is in what is chosen, not in how much is served.
+- Candidate-level ROC-AUC: LR 0.863, RF 0.872.
+- The repair prompts (Step 7) are still built from the majority-vote gate. Rebuilding them from this
+  gate is an open decision (CLAUDE.md §10).
 
 ---
 

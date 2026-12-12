@@ -4,7 +4,7 @@
 
 ## 1. What we are building
 
-A fully local text-to-SQL system with a machine-learning **reliability gate**. A small local LLM writes SQL. We execute several candidates, select one result, and a classical classifier predicts whether that result is correct. Confident answers are served, uncertain ones go to a bounded local repair step, and the system abstains if it still cannot trust the result.
+A fully local text-to-SQL system with a machine-learning **reliability gate**. A small local LLM writes SQL. We execute several candidates, a classical classifier predicts for **each candidate** whether its result is correct, and the most likely one is chosen. If its probability is high enough it is served; otherwise the question goes to a bounded local repair step, and the system abstains if it still cannot trust the result. Majority vote over the candidates is kept as the baseline selection.
 
 - **Course:** COMPSCI 589 (Machine Learning), UMass Amherst, Fall 2026. Instructor: Prof. Bruno Castro da Silva.
 - **Research focus:** the classifier and its evaluation, not SQL generation quality.
@@ -22,24 +22,28 @@ local LLM (Qwen2.5-Coder-7B-AWQ, vLLM) ── 5 sampled SQL candidates + 1 greed
 execute each: SQLite, read-only, SELECT-only, timeout
         │
         ▼
-group candidates by result ── serve the largest group (deterministic tie-break)
+features for each candidate ──► classifier ──► P(correct) per candidate
         │
         ▼
-features ──► ML gate ──► P(correct)
-                    ├── high → serve (local LLM may write a prose answer)
-                    └── low  → local repair agent (bounded) → re-check → serve or abstain
+choose the candidate with the highest P
+                    ├── P ≥ threshold → serve (local LLM may write a prose answer)
+                    └── P < threshold → local repair agent (bounded) → re-check → serve or abstain
 ```
 
 The gate judges the **execution result**, before any prose is written. Prose is presentation only and is outside the ML.
+
+**Two versions, both kept:**
+- **Per-candidate (main design).** One feature row per candidate that ran; the classifier scores each and picks the best. Code: `features/candidate.py`, `scripts/06b_candidate_features.py`, `scripts/07e_candidate_selection.py`.
+- **Per-question (baseline).** Majority vote picks the answer (largest group of candidates with the same result), and the classifier scores only that answer. Code: `features/build.py`, `scripts/06`–`07d`. The repair agent (Step 7) currently starts from this version's decisions.
 
 ## 3. Fixed definitions (do not change without asking the team)
 
 | Term | Definition |
 |---|---|
-| Unit of analysis | One row per **question** (not per candidate) |
+| Unit of analysis | Training: one row per **candidate** that ran (per-candidate design) or per **question** (majority-vote baseline). Evaluation, coverage and served error: always per **question** |
 | Result | Rows returned by executing a query on the database |
-| Served answer | Result of the largest group of candidates that return the same result; fixed tie-break (highest mean logprob, see `configs/default.yaml`) |
-| Label | `1` if the served result equals the gold query's result, else `0` |
+| Served answer | Per-candidate design: the result of the candidate with the highest calibrated P(correct) (ties: lower sample index). Baseline: the result of the largest group of candidates that return the same result; fixed tie-break (highest mean logprob, see `configs/default.yaml`) |
+| Label | Candidate label: `1` if that candidate's result equals the gold query's result, else `0`. Question label: the same, for the served result. A candidate that failed or was cut off is never correct |
 | Result equality | BIRD's rule, as in `labeling/labeler.py`: compare as **sets of rows** (row order and duplicates ignored, `1 == 1.0`). Column order **does** matter and floats are **not** rounded, so our accuracy is comparable to published BIRD numbers |
 | Gold SQL | Used **only** to create labels and evaluate. Never on the inference path |
 
@@ -59,7 +63,9 @@ The gate judges the **execution result**, before any prose is written. Prose is 
   - Corrected dev: `https://huggingface.co/datasets/birdsql/bird_sql_dev_20251106`
 - License: CC BY-SA 4.0. Any released derivative must credit BIRD and keep the same license.
 
-## 5. Features (per question)
+## 5. Features
+
+The same five groups in both versions. In the per-candidate table, execution, confidence, structure and question–SQL fit describe that candidate; agreement keeps the question-level columns and adds how many samples share this candidate's result, its group's rank, whether it is in the majority group and whether the greedy query agrees with it.
 
 | Group | Examples |
 |---|---|
@@ -82,6 +88,7 @@ The gate judges the **execution result**, before any prose is written. Prose is 
 | E3 | Unseen databases (leave-one-database-out, per-fold spread) | ROC-AUC / ECE per fold |
 | E4 | Risk–coverage | Coverage at ≤10% served error, AURC |
 | E5 | Selective repair: never / agreement filter / gate / gate + repair / always repair | Accuracy, coverage, repair success, latency |
+| E6 | Answer selection: greedy / majority vote / classifier picks / oracle (any candidate correct); and gate coverage at ≤10% error for majority vote vs. classifier picks | Accuracy, coverage, served error |
 
 ## 7. Rules (invariants)
 
@@ -106,9 +113,9 @@ The gate judges the **execution result**, before any prose is written. Prose is 
 
 | Priority | Items |
 |---|---|
-| Core | Generation + execution harness, feature dataset, 5 classifiers, E1–E4 |
+| Core | Generation + execution harness, feature dataset, 5 classifiers, per-candidate selection, E1–E4, E6 |
 | Extended | Bounded local repair agent, E5 |
-| Optional | Learned answer selection (only if the oracle gap is large), FastAPI service, Streamlit dashboard |
+| Optional | FastAPI service, Streamlit dashboard |
 
 Do not start optional work before the core is done unless the team asks.
 
@@ -116,8 +123,10 @@ Do not start optional work before the core is done unless the team asks.
 
 Decided: vLLM on a Colab T4 with Qwen2.5-Coder-7B-Instruct-AWQ; BIRD dev only, with leave-one-database-out folds.
 
-- Repair agent design and its acceptance rule
-- Whether to add learned selection. Check the gap first: majority accuracy vs. oracle (any candidate correct)
+Decided 2026-12-12 (proposed by Shamitha, adopted by Pranav; Nitish to confirm): the classifier scores **each candidate** and the best one is served, as in §2. Majority vote stays as the baseline. The gap was worth closing: majority 53.6% vs. oracle 61.7%.
+
+- Repair agent design and its acceptance rule. The repair prompts are currently built from the majority-vote gate's decisions; whether to rebuild them from the per-candidate gate is open
+- Which classifier the per-candidate gate uses (inner-CV choice, as in Step 6, or fixed)
 - Whether to add a clarify step (BIRD has no ground truth for it)
 
 ## 11. Working with the team
