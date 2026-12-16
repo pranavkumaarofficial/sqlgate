@@ -181,6 +181,7 @@ Run the steps in order. Each one says **why** it exists, **how** to run it, and 
 **Reproduce the report (E1–E4, E6), no GPU, ~40 minutes.** Uses the shared execution results, so nothing
 is executed or generated again:
 ```bash
+# needs Python 3.10
 pip install -c requirements-canonical.txt -e . pytest tokenizers      # the versions of the canonical run
 gh release download exec-full_v2 -p exec_full_v2.zip && unzip -o exec_full_v2.zip -d .
 python scripts/10_canonical_run.py --verify results/canonical/full_v2  # rerun, then compare with the saved results
@@ -1198,7 +1199,9 @@ databases. No feature was added or removed because of this table.
 
 **Why two runs differ.** Run times are features and change on every execution. Executing all 9,204 queries
 again on the same laptop gave identical labels, but the gate moved from 31.0% coverage at 10.5% error to
-28.9% at 8.4%. Differences of about two points between runs are therefore noise. That is enough to account
+28.9% at 8.4%. Differences of about two points between runs are therefore noise. In a separate study of
+the random-forest gate, timing noise alone gave 31.0–33.5% coverage at 9.3–10.5% error, and other model
+seeds 30.4–31.9% at 9.7–10.5% (`results/canonical/full_v2_facts/sensitivity.csv`). That is enough to account
 for the earlier 30.8% at 9.7%, though the exact cause of that run's difference cannot be confirmed without
 its execution files.
 

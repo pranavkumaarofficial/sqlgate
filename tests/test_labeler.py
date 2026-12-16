@@ -1,5 +1,6 @@
 import pytest
 
+from sqlgate.data.bird import BirdDataset
 from sqlgate.config import load_config
 from sqlgate.execution.executor import ExecutionResult
 from sqlgate.labeling.labeler import label, load_reference_results, reference_record, result_hash, results_match
@@ -51,9 +52,11 @@ def test_label():
 REF_PATH = load_config()["paths"]["reference"] / "gold_results.jsonl"
 
 
-@pytest.mark.skipif(not REF_PATH.exists(), reason="run scripts/02_reference_results.py first")
+@pytest.mark.skipif(
+    not REF_PATH.exists() or not BirdDataset.from_config(load_config()).questions_path.exists(),
+    reason="needs the BIRD data and scripts/02_reference_results.py",
+)
 def test_saved_reference_results():
-    from sqlgate.data.bird import BirdDataset
     from sqlgate.execution.executor import execute
 
     refs = load_reference_results(REF_PATH)
