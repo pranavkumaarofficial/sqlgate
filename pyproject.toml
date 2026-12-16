@@ -7,11 +7,14 @@ name = "sqlgate"
 version = "0.1.0"
 description = "A reliability-aware agentic text-to-SQL system (COMPSCI 589)"
 readme = "README.md"
+license = { text = "MIT (code); CC BY-SA 4.0 (bundled demo data)" }
 requires-python = ">=3.10"
 dependencies = [
     "numpy",
     "pandas",
     "scikit-learn",
+    "scipy",
+    "joblib",
     "matplotlib",
     "sqlglot",
     "pyyaml",
@@ -24,8 +27,14 @@ llm = ["vllm"]
 app = ["fastapi", "uvicorn", "streamlit"]
 dev = ["pytest", "jupyter", "tokenizers"]
 
+[project.scripts]
+sqlgate = "sqlgate.cli:main"
+
 [tool.setuptools.packages.find]
 where = ["src"]
+
+[tool.setuptools.package-data]
+"sqlgate.demo" = ["data/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
