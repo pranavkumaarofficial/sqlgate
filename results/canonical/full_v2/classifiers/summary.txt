@@ -1,0 +1,59 @@
+Run full_v2: 1534 questions, 75 features, positive rate 53.6%
+11 leave-one-database-out folds; hyperparameters by inner LODO CV; platt calibration and serving threshold (risk <= 10%) chosen on the training databases only.
+
+Experiment 1: pooled over all out-of-database predictions (AURC: lower is better; best possible 0.130)
+  model                  ROC-AUC  PR-AUC  Brier    ECE   AURC   coverage   risk  (oracle cov.)
+  baseline_agreement       0.772   0.734  0.181  0.022  0.300       0.0%   nan%  (0.0%)
+  baseline_logprob         0.692   0.707  0.221  0.023  0.320       1.7%  15.4%  (1.5%)
+  naive_bayes              0.821   0.809  0.178  0.089  0.246       7.5%  10.4%  (7.2%)
+  logistic_regression      0.875   0.870  0.142  0.030  0.207      28.8%   9.5%  (28.8%)
+  decision_tree            0.810   0.799  0.182  0.068  0.251       7.2%  10.8%  (2.4%)
+  random_forest            0.882   0.883  0.139  0.034  0.199      31.2%  10.5%  (32.9%)
+  mlp                      0.867   0.862  0.149  0.040  0.212      26.1%   9.3%  (30.2%)
+  coverage/risk: serving p >= the threshold chosen in training; oracle cov.: best possible on the test labels (upper bound, not a result)
+
+Mean ± sd over the 11 test databases
+  baseline_agreement     roc_auc 0.762±0.050  brier 0.177±0.034  ece 0.096±0.043
+  baseline_logprob       roc_auc 0.660±0.057  brier 0.221±0.020  ece 0.137±0.082
+  naive_bayes            roc_auc 0.820±0.062  brier 0.172±0.039  ece 0.124±0.042
+  logistic_regression    roc_auc 0.861±0.039  brier 0.138±0.034  ece 0.092±0.016
+  decision_tree          roc_auc 0.810±0.056  brier 0.179±0.025  ece 0.131±0.050
+  random_forest          roc_auc 0.867±0.045  brier 0.134±0.036  ece 0.090±0.020
+  mlp                    roc_auc 0.857±0.037  brier 0.145±0.033  ece 0.104±0.030
+
+Experiment 3: ROC-AUC per test database (positive rate in brackets)
+  database                 b_agreeme b_logprob naive_bay logistic_ decision_ random_fo       mlp
+  california_school (28%)     0.776     0.641     0.850     0.908     0.777     0.902     0.864
+  card_games        (60%)     0.685     0.683     0.754     0.817     0.764     0.821     0.803
+  codebase_communit (56%)     0.780     0.668     0.828     0.885     0.801     0.868     0.887
+  debit_card_specia (50%)     0.741     0.691     0.886     0.883     0.886     0.930     0.896
+  european_football (68%)     0.743     0.653     0.807     0.833     0.760     0.863     0.838
+  financial         (14%)     0.870     0.760     0.919     0.923     0.923     0.939     0.930
+  formula_1         (47%)     0.785     0.736     0.862     0.877     0.822     0.869     0.864
+  student_club      (73%)     0.808     0.643     0.861     0.880     0.846     0.890     0.857
+  superhero         (85%)     0.725     0.585     0.728     0.822     0.737     0.828     0.832
+  thrombosis_predic (42%)     0.715     0.575     0.744     0.824     0.800     0.807     0.832
+  toxicology        (46%)     0.759     0.621     0.786     0.819     0.795     0.817     0.823
+
+  random_forest beats both baselines on 11/11 databases
+
+Best classifier by pooled ROC-AUC: random_forest. Paired bootstrap (1,000 resamples of questions), ROC-AUC difference [95% interval]:
+  random_forest - baseline_agreement     +0.110 [+0.093, +0.127]  *
+  random_forest - baseline_logprob       +0.190 [+0.167, +0.214]  *
+  random_forest - naive_bayes            +0.061 [+0.048, +0.074]  *
+  random_forest - logistic_regression    +0.007 [-0.002, +0.015]
+  random_forest - decision_tree          +0.072 [+0.057, +0.088]  *
+  random_forest - mlp                    +0.015 [+0.005, +0.024]  *
+  * interval above zero. Questions from one database are not independent, so read these as indicative.
+
+Reliability of random_forest (pooled): bin, mean predicted, observed accuracy, n
+  [0.0, 0.1)  0.06  0.02   229
+  [0.1, 0.2)  0.14  0.18   190
+  [0.2, 0.3)  0.25  0.28   115
+  [0.3, 0.4)  0.34  0.39    92
+  [0.4, 0.5)  0.44  0.59    61
+  [0.5, 0.6)  0.55  0.46    59
+  [0.6, 0.7)  0.65  0.59    71
+  [0.7, 0.8)  0.76  0.75   122
+  [0.8, 0.9)  0.86  0.84   402
+  [0.9, 1.0)  0.92  0.93   193

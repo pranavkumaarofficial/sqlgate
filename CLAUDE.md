@@ -32,6 +32,8 @@ features ──► ML gate ──► P(correct)
 
 The gate judges the **execution result**, before any prose is written. Prose is presentation only and is outside the ML.
 
+**Extra experiment (E6), not the main design:** the classifier scores every candidate and the highest P is served instead of the majority vote. Code: `features/candidate.py`, `decision/candidate.py`, `scripts/06b_candidate_features.py`, `scripts/07e_candidate_selection.py`. It has one row per candidate and one label per candidate; everything is still reported per question. The definitions below are the main design's.
+
 ## 3. Fixed definitions (do not change without asking the team)
 
 | Term | Definition |
@@ -82,6 +84,7 @@ The gate judges the **execution result**, before any prose is written. Prose is 
 | E3 | Unseen databases (leave-one-database-out, per-fold spread) | ROC-AUC / ECE per fold |
 | E4 | Risk–coverage | Coverage at ≤10% served error, AURC |
 | E5 | Selective repair: never / agreement filter / gate / gate + repair / always repair | Accuracy, coverage, repair success, latency |
+| E6 (extra) | Answer selection: greedy / majority vote / classifier picks / oracle (any candidate correct), and the gate after each | Accuracy, coverage, served error |
 
 ## 7. Rules (invariants)
 
@@ -90,7 +93,7 @@ The gate judges the **execution result**, before any prose is written. Prose is 
 3. **No tuning on test folds.** Feature, model and hyperparameter choices use inner CV on the training folds; outer-fold scores are reported as they come out. (The 100-question pilot was used only to check generation settings.)
 4. **Execute safely.** Read-only SQLite connection, SELECT-only, per-query timeout, frozen clock (`FIXED_NOW` in `execution/executor.py`).
 5. **Reproducible traces.** Log every generation with model, prompt version, seed and sampling config. Traces are append-only; never overwrite raw generations.
-6. **Every reported number** regenerates from saved traces with one command.
+6. **Every reported number** regenerates from saved traces with one command: `python scripts/10_canonical_run.py`. The report quotes `results/canonical/full_v2/` only, and `scripts/11_check_report.py` checks that it does. The 10% served error is a **target** set on training databases, not a guarantee on a new one.
 7. **No LLM-as-judge labels.** Labels come only from executing queries and comparing results.
 8. **Fully local at inference.** No external API calls in the serving path.
 
@@ -108,16 +111,16 @@ The gate judges the **execution result**, before any prose is written. Prose is 
 |---|---|
 | Core | Generation + execution harness, feature dataset, 5 classifiers, E1–E4 |
 | Extended | Bounded local repair agent, E5 |
-| Optional | Learned answer selection (only if the oracle gap is large), FastAPI service, Streamlit dashboard |
+| Extra | Learned answer selection, E6 (done; reported as an extra experiment) |
+| Optional | FastAPI service, Streamlit dashboard |
 
 Do not start optional work before the core is done unless the team asks.
 
 ## 10. Open decisions (the team decides; don't assume)
 
-Decided: vLLM on a Colab T4 with Qwen2.5-Coder-7B-Instruct-AWQ; BIRD dev only, with leave-one-database-out folds.
+Decided: vLLM on a Colab T4 with Qwen2.5-Coder-7B-Instruct-AWQ; BIRD dev only, with leave-one-database-out folds. Main design: majority vote picks the answer, the classifier judges it (one row per question). Learned per-candidate selection is the extra experiment E6.
 
 - Repair agent design and its acceptance rule
-- Whether to add learned selection. Check the gap first: majority accuracy vs. oracle (any candidate correct)
 - Whether to add a clarify step (BIRD has no ground truth for it)
 
 ## 11. Working with the team

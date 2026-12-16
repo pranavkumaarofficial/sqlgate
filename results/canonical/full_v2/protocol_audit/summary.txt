@@ -1,0 +1,74 @@
+Protocol audit
+  pass    folds: 11 folds, each one whole database; 1534 questions
+  pass    test labels (question level): logistic_regression: flipping each test database's labels changes nothing fitted for it
+  pass    test labels (candidate level): naive_bayes: flipping each test database's labels changes nothing fitted for it
+  pass    candidates of one question stay together: 6310 candidates of 1446 questions; 0 questions split in 11 outer and 110 inner folds; no ID, label or difficulty column among the features
+  pass    features without gold SQL or difficulty: rebuilt tables equal the saved ones: question True, candidate True
+  pass    repair prompts without gold SQL or difficulty: 1534 prompts built twice; 0 differ, 0 contain the junk gold SQL
+
+Serve threshold, ties
+              model  target               rule  coverage  served_error
+ baseline_agreement     0.1           reported    0.0000           NaN
+ baseline_agreement     0.1 ties kept together    0.0000           NaN
+ baseline_agreement     0.2           reported    0.1877        0.2778
+ baseline_agreement     0.2 ties kept together    0.1877        0.2778
+   baseline_logprob     0.1           reported    0.0169        0.1538
+   baseline_logprob     0.1 ties kept together    0.0169        0.1538
+   baseline_logprob     0.2           reported    0.1499        0.1957
+   baseline_logprob     0.2 ties kept together    0.1499        0.1957
+        naive_bayes     0.1           reported    0.0750        0.1043
+        naive_bayes     0.1 ties kept together    0.0750        0.1043
+        naive_bayes     0.2           reported    0.4876        0.1952
+        naive_bayes     0.2 ties kept together    0.4876        0.1952
+logistic_regression     0.1           reported    0.2881        0.0950
+logistic_regression     0.1 ties kept together    0.2881        0.0950
+logistic_regression     0.2           reported    0.5404        0.1966
+logistic_regression     0.2 ties kept together    0.5404        0.1966
+      decision_tree     0.1           reported    0.0724        0.1081
+      decision_tree     0.1 ties kept together    0.0724        0.1081
+      decision_tree     0.2           reported    0.5072        0.2172
+      decision_tree     0.2 ties kept together    0.5020        0.2195
+      random_forest     0.1           reported    0.3116        0.1046
+      random_forest     0.1 ties kept together    0.3116        0.1046
+      random_forest     0.2           reported    0.5626        0.2016
+      random_forest     0.2 ties kept together    0.5626        0.2016
+
+Databases over the 10% target (of those where anything is served)
+  majority vote + gate (main): 5 of 11; pooled coverage 31.0%, served error 10.5%, worst 28.6%
+  E6: logistic_regression picks + gate: 4 of 11; pooled coverage 27.7%, served error 10.4%, worst 25.0%
+  E6: random_forest picks + gate: 5 of 11; pooled coverage 32.0%, served error 9.6%, worst 21.1%
+
+                                gate                   db_id   n  served  wrong  coverage  served_error  over_target
+         majority vote + gate (main)      california_schools  89       7      2     0.079         0.286         True
+         majority vote + gate (main)              card_games 191      71      9     0.372         0.127         True
+         majority vote + gate (main)      codebase_community 186      75     10     0.403         0.133         True
+         majority vote + gate (main) debit_card_specializing  64      20      2     0.312         0.100        False
+         majority vote + gate (main)     european_football_2 129      39      2     0.302         0.051        False
+         majority vote + gate (main)               financial 106       3      0     0.028         0.000        False
+         majority vote + gate (main)               formula_1 174      47      3     0.270         0.064        False
+         majority vote + gate (main)            student_club 158      72      5     0.456         0.069        False
+         majority vote + gate (main)               superhero 129      80      5     0.620         0.062        False
+         majority vote + gate (main)   thrombosis_prediction 163      22      4     0.135         0.182         True
+         majority vote + gate (main)              toxicology 145      39      8     0.269         0.205         True
+E6: logistic_regression picks + gate      california_schools  89       2      0     0.022         0.000        False
+E6: logistic_regression picks + gate              card_games 191      41      3     0.215         0.073        False
+E6: logistic_regression picks + gate      codebase_community 186      71     10     0.382         0.141         True
+E6: logistic_regression picks + gate debit_card_specializing  64      24      6     0.375         0.250         True
+E6: logistic_regression picks + gate     european_football_2 129      51      4     0.395         0.078        False
+E6: logistic_regression picks + gate               financial 106       4      0     0.038         0.000        False
+E6: logistic_regression picks + gate               formula_1 174      43      3     0.247         0.070        False
+E6: logistic_regression picks + gate            student_club 158      64      5     0.405         0.078        False
+E6: logistic_regression picks + gate               superhero 129      68      3     0.527         0.044        False
+E6: logistic_regression picks + gate   thrombosis_prediction 163      23      5     0.141         0.217         True
+E6: logistic_regression picks + gate              toxicology 145      34      5     0.234         0.147         True
+      E6: random_forest picks + gate      california_schools  89       3      0     0.034         0.000        False
+      E6: random_forest picks + gate              card_games 191      68      9     0.356         0.132         True
+      E6: random_forest picks + gate      codebase_community 186      58      6     0.312         0.103         True
+      E6: random_forest picks + gate debit_card_specializing  64      23      4     0.359         0.174         True
+      E6: random_forest picks + gate     european_football_2 129      48      1     0.372         0.021        False
+      E6: random_forest picks + gate               financial 106       3      0     0.028         0.000        False
+      E6: random_forest picks + gate               formula_1 174      50      5     0.287         0.100        False
+      E6: random_forest picks + gate            student_club 158      84      5     0.532         0.060        False
+      E6: random_forest picks + gate               superhero 129      84      4     0.651         0.048        False
+      E6: random_forest picks + gate   thrombosis_prediction 163      32      5     0.196         0.156         True
+      E6: random_forest picks + gate              toxicology 145      38      8     0.262         0.211         True

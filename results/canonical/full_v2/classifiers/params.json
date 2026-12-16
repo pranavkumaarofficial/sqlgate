@@ -1,0 +1,268 @@
+{
+  "baseline_agreement": {
+    "california_schools": {},
+    "card_games": {},
+    "codebase_community": {},
+    "debit_card_specializing": {},
+    "european_football_2": {},
+    "financial": {},
+    "formula_1": {},
+    "student_club": {},
+    "superhero": {},
+    "thrombosis_prediction": {},
+    "toxicology": {}
+  },
+  "baseline_logprob": {
+    "california_schools": {},
+    "card_games": {},
+    "codebase_community": {},
+    "debit_card_specializing": {},
+    "european_football_2": {},
+    "financial": {},
+    "formula_1": {},
+    "student_club": {},
+    "superhero": {},
+    "thrombosis_prediction": {},
+    "toxicology": {}
+  },
+  "naive_bayes": {
+    "california_schools": {
+      "clf__var_smoothing": 0.001
+    },
+    "card_games": {
+      "clf__var_smoothing": 0.001
+    },
+    "codebase_community": {
+      "clf__var_smoothing": 0.001
+    },
+    "debit_card_specializing": {
+      "clf__var_smoothing": 0.001
+    },
+    "european_football_2": {
+      "clf__var_smoothing": 1e-06
+    },
+    "financial": {
+      "clf__var_smoothing": 0.001
+    },
+    "formula_1": {
+      "clf__var_smoothing": 0.001
+    },
+    "student_club": {
+      "clf__var_smoothing": 0.001
+    },
+    "superhero": {
+      "clf__var_smoothing": 0.001
+    },
+    "thrombosis_prediction": {
+      "clf__var_smoothing": 0.001
+    },
+    "toxicology": {
+      "clf__var_smoothing": 0.001
+    }
+  },
+  "logistic_regression": {
+    "california_schools": {
+      "clf__C": 0.01
+    },
+    "card_games": {
+      "clf__C": 0.1
+    },
+    "codebase_community": {
+      "clf__C": 0.01
+    },
+    "debit_card_specializing": {
+      "clf__C": 0.1
+    },
+    "european_football_2": {
+      "clf__C": 0.1
+    },
+    "financial": {
+      "clf__C": 0.01
+    },
+    "formula_1": {
+      "clf__C": 0.01
+    },
+    "student_club": {
+      "clf__C": 0.1
+    },
+    "superhero": {
+      "clf__C": 0.1
+    },
+    "thrombosis_prediction": {
+      "clf__C": 0.01
+    },
+    "toxicology": {
+      "clf__C": 0.01
+    }
+  },
+  "decision_tree": {
+    "california_schools": {
+      "clf__max_depth": 5,
+      "clf__min_samples_leaf": 30
+    },
+    "card_games": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 30
+    },
+    "codebase_community": {
+      "clf__max_depth": 5,
+      "clf__min_samples_leaf": 10
+    },
+    "debit_card_specializing": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 10
+    },
+    "european_football_2": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 30
+    },
+    "financial": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 30
+    },
+    "formula_1": {
+      "clf__max_depth": 5,
+      "clf__min_samples_leaf": 10
+    },
+    "student_club": {
+      "clf__max_depth": 5,
+      "clf__min_samples_leaf": 30
+    },
+    "superhero": {
+      "clf__max_depth": 5,
+      "clf__min_samples_leaf": 30
+    },
+    "thrombosis_prediction": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 30
+    },
+    "toxicology": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 30
+    }
+  },
+  "random_forest": {
+    "california_schools": {
+      "clf__max_depth": null,
+      "clf__min_samples_leaf": 5
+    },
+    "card_games": {
+      "clf__max_depth": null,
+      "clf__min_samples_leaf": 5
+    },
+    "codebase_community": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 5
+    },
+    "debit_card_specializing": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 5
+    },
+    "european_football_2": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 5
+    },
+    "financial": {
+      "clf__max_depth": null,
+      "clf__min_samples_leaf": 5
+    },
+    "formula_1": {
+      "clf__max_depth": null,
+      "clf__min_samples_leaf": 5
+    },
+    "student_club": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 5
+    },
+    "superhero": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 5
+    },
+    "thrombosis_prediction": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 5
+    },
+    "toxicology": {
+      "clf__max_depth": 8,
+      "clf__min_samples_leaf": 5
+    }
+  },
+  "mlp": {
+    "california_schools": {
+      "clf__alpha": 1.0,
+      "clf__hidden_layer_sizes": [
+        64,
+        32
+      ]
+    },
+    "card_games": {
+      "clf__alpha": 0.001,
+      "clf__hidden_layer_sizes": [
+        64,
+        32
+      ]
+    },
+    "codebase_community": {
+      "clf__alpha": 1.0,
+      "clf__hidden_layer_sizes": [
+        64,
+        32
+      ]
+    },
+    "debit_card_specializing": {
+      "clf__alpha": 1.0,
+      "clf__hidden_layer_sizes": [
+        64,
+        32
+      ]
+    },
+    "european_football_2": {
+      "clf__alpha": 1.0,
+      "clf__hidden_layer_sizes": [
+        64,
+        32
+      ]
+    },
+    "financial": {
+      "clf__alpha": 0.1,
+      "clf__hidden_layer_sizes": [
+        64,
+        32
+      ]
+    },
+    "formula_1": {
+      "clf__alpha": 0.1,
+      "clf__hidden_layer_sizes": [
+        64,
+        32
+      ]
+    },
+    "student_club": {
+      "clf__alpha": 1.0,
+      "clf__hidden_layer_sizes": [
+        64,
+        32
+      ]
+    },
+    "superhero": {
+      "clf__alpha": 1.0,
+      "clf__hidden_layer_sizes": [
+        32
+      ]
+    },
+    "thrombosis_prediction": {
+      "clf__alpha": 0.1,
+      "clf__hidden_layer_sizes": [
+        64,
+        32
+      ]
+    },
+    "toxicology": {
+      "clf__alpha": 1.0,
+      "clf__hidden_layer_sizes": [
+        64,
+        32
+      ]
+    }
+  }
+}

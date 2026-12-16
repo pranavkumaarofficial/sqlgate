@@ -1,0 +1,22 @@
+{
+  "run": "full_v2",
+  "model": "random_forest",
+  "params": {
+    "model": "random_forest",
+    "clf__max_depth": 8,
+    "clf__min_samples_leaf": 5,
+    "inner_auc": {
+      "naive_bayes": 0.8382,
+      "logistic_regression": 0.8782,
+      "decision_tree": 0.842,
+      "random_forest": 0.8821,
+      "mlp": 0.8729
+    }
+  },
+  "calibration": "platt",
+  "target_risk": 0.1,
+  "threshold_method": "empirical",
+  "serve_threshold": 0.8477857895123372,
+  "abstain_below": null,
+  "n_train": 1534
+}
