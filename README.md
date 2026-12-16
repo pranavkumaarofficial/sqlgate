@@ -124,9 +124,10 @@ flowchart TD
 | 4 | Extract reliability features | ✅ Done |
 | 5 | Train and compare classifiers | ✅ Done |
 | 6 | Decision gate (serve / repair / abstain) | ✅ Done |
-| 7 | Repair agent | 🟡 Built; GPU run pending |
-| 7b | Per-candidate scoring: the classifier picks which query to serve | ✅ Done |
-| 8 | Experiments 1–6 | ⬜ |
+| 7 | Repair agent (extension) | 🟡 Built, **not evaluated**: the GPU run has not been done |
+| 7b | Extra experiment (E6): the classifier picks which query to serve | ✅ Done |
+| 8 | Experiments: E1–E4 and E6 ✅, E5 (repair) not evaluated | 🟡 |
+| 8b–11 | Canonical run, protocol audit, report check | ✅ Done |
 | 9 | API and dashboard | ⬜ |
 
 ---
@@ -177,7 +178,20 @@ Things to know:
 
 Run the steps in order. Each one says **why** it exists, **how** to run it, and **what you should see**.
 
-**Everything so far, in one go** (~18 minutes on a laptop, after [setup](#31-local-machine); no GPU):
+**Reproduce the report (E1–E4, E6), no GPU, ~40 minutes.** Uses the shared execution results, so nothing
+is executed or generated again:
+```bash
+pip install -c requirements-canonical.txt -e . pytest tokenizers      # the versions of the canonical run
+gh release download exec-full_v2 -p exec_full_v2.zip && unzip -o exec_full_v2.zip -d .
+python scripts/10_canonical_run.py --verify results/canonical/full_v2  # rerun, then compare with the saved results
+python scripts/11_check_report.py                                      # report numbers = saved results
+```
+The saved results are in [results/canonical/full_v2/](results/canonical/full_v2/), with `manifest.json`
+(commit, versions, seed, commands, checksums). [report/CLAIMS.md](report/CLAIMS.md) lists every number in the
+report with its source file and command. The release is in a private repository: log in with `gh auth login`.
+
+**Everything from the raw data** (~20 minutes more, after [setup](#31-local-machine); no GPU). Run times are
+features, so executing the queries again moves coverage and served error by a couple of points:
 ```bash
 python scripts/01_download_bird.py       # Step 1.1  data
 python scripts/02_reference_results.py   # Step 1.3  reference answers
@@ -188,7 +202,7 @@ python scripts/06_extract_features.py    # Step 4    feature table
 python scripts/07_train_classifiers.py    # Step 5    classifiers vs baselines (~1 min)
 python scripts/07b_decision_gate.py       # Step 6    decision gate (~1 min)
 python scripts/07c_repair.py prepare      # Step 7    repair prompts (~30 s; the GPU part is below)
-python -m pytest -q                      # expect: 116 passed
+python -m pytest -q                      # expect: 122 passed
 ```
 
 **Get the generated queries (Step 2 output) without a GPU.** The full run is published as a GitHub
@@ -900,56 +914,53 @@ regression on one feature (`agree_top`, `conf_served_mean_lp`). They are calibra
 they rank exactly like the raw feature.
 
 *Calibration detail:* the calibrator is fitted on asinh(log-odds) from `predict_log_proba`, not on
-probabilities. Naive Bayes gives probabilities of exactly 0 or 1 for 73% of questions. Calibrating
-those probabilities tied the questions and cut its ROC-AUC from 0.83 to 0.77. asinh keeps the order
+probabilities. Naive Bayes often gives probabilities at or extremely close to 0 or 1. Calibrating
+those probabilities directly cut its ROC-AUC from 0.82 to 0.71. asinh keeps the order
 and stops a few very confident wrong answers from flattening the Platt fit. Monotone calibration
 never changes the ranking within a fold, so per-database ROC-AUC and the served sets do not depend
 on this choice.
 
-**Results (2026-12-07), Platt.** "Pooled" means over all 1,534 out-of-database predictions. AURC is
-lower = better (0.129 for a perfect ranking, about 0.463 for a random one). Coverage and risk
+**Results (canonical run), Platt.** "Pooled" means over all 1,534 out-of-database predictions. AURC is
+lower = better (0.130 for a perfect ranking, about 0.464 for a random one). Coverage and risk
 describe serving P ≥ the threshold chosen in training.
 
 | Model | ROC-AUC | PR-AUC | Brier | ECE | AURC | Coverage | Served error |
 |---|---|---|---|---|---|---|---|
-| Baseline: agreement | 0.772 | 0.735 | 0.180 | 0.023 | 0.299 | 0.0% | – |
-| Baseline: mean log-prob | 0.693 | 0.709 | 0.220 | 0.025 | 0.318 | 1.7% | 15.4% |
-| Naive Bayes | 0.819 | 0.807 | 0.179 | 0.090 | 0.247 | 8.1% | 12.0% |
-| Logistic regression | 0.879 | 0.875 | 0.139 | 0.028 | 0.203 | 28.8% | 10.2% |
-| Decision tree | 0.809 | 0.770 | 0.179 | 0.082 | 0.271 | 19.1% | 14.7% |
-| **Random forest** | **0.882** | **0.882** | **0.139** | 0.031 | **0.199** | **32.1%** | **8.9%** |
-| MLP | 0.864 | 0.854 | 0.147 | 0.026 | 0.216 | 26.1% | 11.7% |
+| Baseline: agreement | 0.772 | 0.734 | 0.181 | 0.022 | 0.300 | 0.0% | – |
+| Baseline: mean log-prob | 0.692 | 0.707 | 0.221 | 0.023 | 0.320 | 1.7% | 15.4% |
+| Naive Bayes | 0.821 | 0.809 | 0.178 | 0.089 | 0.246 | 7.5% | 10.4% |
+| Logistic regression | 0.875 | 0.870 | 0.142 | 0.030 | 0.207 | 28.8% | 9.5% |
+| Decision tree | 0.810 | 0.799 | 0.182 | 0.068 | 0.251 | 7.2% | 10.8% |
+| **Random forest** | **0.882** | **0.883** | **0.139** | 0.034 | **0.199** | **31.2%** | 10.5% |
+| MLP | 0.867 | 0.862 | 0.149 | 0.040 | 0.212 | 26.1% | 9.3% |
 
 What it means:
-- **Every classifier beats both baselines** (paired bootstrap, 95% interval above zero). Random forest
-  and logistic regression beat them on **all 11** unseen databases. The best gain over agreement
-  alone is +0.11 ROC-AUC.
-- **Random forest and logistic regression are tied**: +0.003 ROC-AUC, interval [−0.006, +0.011].
-  Logistic regression is simpler and has the tighter spread across databases (sd 0.036 vs 0.044).
+- **Every classifier beats both baselines** on all 11 unseen databases. The best gain over agreement
+  alone is +0.110 ROC-AUC (95% interval by database [+0.087, +0.137]).
+- **Random forest and logistic regression are tied**: +0.007 ROC-AUC, interval by database
+  [−0.001, +0.014], ahead on 6 of 11 databases.
 - **Agreement alone cannot serve anything at ≤ 10% error.** Even 5/5 agreement is correct only
-  79.5% of the time. The classifier serves about 30% of questions at about 10% error, against 53.7%
-  overall accuracy. That headroom is what the gate (Step 6) and repair (Step 7) build on.
-- **The coverage target is met on average, not per database.** Realised error at the training
-  threshold ranges from 0% (financial) to 22% (thrombosis_prediction).
+  79.5% of the time. The classifier serves about 30% of questions at about 10% error, against 53.6%
+  overall accuracy.
+- **10% is a target, not a guarantee.** Pooled error at the training threshold is 10.5% for random forest,
+  and it ranges from 0% (financial, 3 answers served) to 29% (california_schools, 7 served).
 - **Calibration does not transfer evenly across databases.** Pooled ECE is ~0.03, but the
   per-database mean is ~0.09. Accuracy per database ranges from 14% (financial) to 85% (superhero),
   and a model trained on the other 10 cannot know a new database's base rate.
 - **Isotonic** calibration slightly lowers ROC-AUC (ties) and overshoots the risk target (LR
-  coverage 34.7% at 11.5% error). Platt stays the default.
+  coverage 34.6% at 12.5% error). Platt stays the default.
 
 *Checks that the gain is not leakage:*
-- with labels shuffled, logistic regression scores ROC-AUC 0.48;
+- with labels shuffled (5 times), logistic regression scores ROC-AUC 0.46–0.52;
 - on the 1,351 questions with a non-empty served answer, it scores 0.84 (agreement 0.76);
-- among questions where all 5 samples agree, it still separates right from wrong at 0.78.
+- among questions where all 5 samples agree, it still separates right from wrong at 0.76.
 
 *What the model leans on:*
 - **Result shape matters.** Served answers with 1 column are right 66% of the time; with 4 or more,
-  5%. Of the 622 wrong served answers, 176 have a different number of columns from the gold answer,
+  5%. Of the 624 wrong served answers, 176 have a different number of columns from the gold answer,
   and 114 of those have *extra* columns. BIRD's strict rule counts these as wrong. So part of the
   gate's skill is predicting that strictness, not only wrong SQL (see the pitfalls in CLAUDE.md).
-- Removing a whole feature group costs the most for execution (0.88 → 0.83), then agreement (0.86).
-  Without the question–SQL fit group the score is unchanged (0.883). These are descriptive previews
-  of Experiment 2, not used to choose features.
+- Which feature groups matter: see Step 8 (E2).
 
 ### Step 6 – Decision gate (serve / repair / abstain)
 
@@ -968,7 +979,7 @@ threshold method, the model (`auto`), and an optional `abstain_below`.
 **How it works** (code in [src/sqlgate/decision/gate.py](src/sqlgate/decision/gate.py)):
 - **The model is chosen without the test database.** With `model: auto`, each fold fits all five
   classifiers on its 10 training databases and keeps the one with the best out-of-fold ROC-AUC.
-  Random forest won 9 folds and logistic regression 2, matching their tie in Step 5.
+  Random forest won 10 folds and logistic regression 1.
 - **The serve threshold is chosen on the training databases' out-of-fold probabilities:**
   - `empirical`: the lowest P whose served error is ≤ the target;
   - `ucb`: the lowest P whose served error is ≤ the target with 95% confidence (Clopper–Pearson).
@@ -977,43 +988,45 @@ threshold method, the model (`auto`), and an optional `abstain_below`.
   `abstain_below`, which is off by default. Until Step 7 exists, "repair" counts as abstaining.
 - **The deployable gate** is fitted on all 11 databases and saved as
   `results/gate/full_v2/gate.joblib` (`DecisionGate.load(...).decide(feature_table)`). Its settings
-  are in `gate.json`: random forest, serve threshold 0.821.
+  are in `gate.json`: random forest, serve threshold 0.848.
 
 **Output** in `results/gate/full_v2/`: `decisions.csv` (per question), `gate_metrics.csv`, `per_db.csv`,
 `gate.joblib`, `gate.json`, `summary.txt`.
 
-**Results (2026-12-07) on unseen databases.** Serving everything gives 100% coverage at 46.3% error.
+**Results (canonical run) on unseen databases.** Serving everything gives 100% coverage at 46.4% error.
 
 | Gate | Target | Coverage | Served error | Databases over target |
 |---|---|---|---|---|
-| **SQLGate, empirical** | 10% | **30.8%** | **9.7%** | 6 / 11 (worst 20.0%) |
-| SQLGate, ucb | 10% | 18.1% | 10.4% | 5 / 11 (worst 22.2%) |
-| SQLGate, empirical | 5% / 15% / 20% | 7.6% / 46.9% / 56.1% | 6.9% / 15.6% / 20.1% | |
+| **SQLGate, empirical** | 10% | **31.0%** | **10.5%** | 5 / 11 (worst 28.6%) |
+| SQLGate, ucb | 10% | 16.9% | 8.9% | 4 / 11 (worst 27.3%) |
+| SQLGate, empirical | 5% / 15% / 20% | 6.6% / 45.8% / 55.8% | 4.0% / 15.1% / 20.1% | 1 / 6 / 8 of 11 |
 | Agreement alone | 10% | 0% | – | |
-| Agreement alone | 20% | 18.8% | 27.7% | 5 / 5 |
-| Mean log-prob alone | 10% | 1.7% | 15.4% | |
+| Agreement alone | 20% | 18.8% | 27.8% | 5 / 5 |
+| Mean log-prob alone | 10% | 1.7% | 15.4% | 1 / 6 |
 
 What it means:
-- **The pooled target is met.** At 10%, the gate answers 472 of 1,534 questions (31%), and 46 of
-  them are wrong (9.7%). Neither one-signal baseline can serve anything useful at this target.
-- **Per database, the target is not guaranteed.** The threshold is stable across folds (0.82–0.85),
-  but served error ranges from 0% to 20%. This is the same base-rate shift seen in Step 5: a new
-  database can be harder than the training ones. Some of it is small numbers: california_schools
-  serves 5 answers, so one error is 20%.
-- **The UCB threshold does not fix this.** It halves coverage (31% → 18%) and still misses the target
-  on 5 databases, because its confidence bound assumes the new database looks like the training
-  ones. The empirical threshold stays the default.
+- **Close to the target, not below it.** The gate answers 475 of 1,534 questions (31%), and 50 of them are
+  wrong (10.5%; 95% interval by database 7.6–13.8%). Neither one-signal baseline can serve anything useful.
+- **Per database, the target is not guaranteed.** The threshold is stable across folds (0.82–0.85), but
+  served error ranges from 0% to 29% and is over the target on 5 of 11 databases. Some of it is small
+  numbers: california_schools serves 7 answers, 2 of them wrong.
+- **The UCB threshold does not fix this.** It nearly halves coverage and still misses the target on 4
+  databases, because its confidence bound assumes the new database looks like the training ones.
+- **Results move between runs.** An earlier run on another laptop's execution results gave 30.8% at 9.7%.
+  See "Why two runs differ" in Step 8.
 
-**What goes to repair** (1,062 questions, 69%, at the 10% setting). This is the data the Step 7
-design should start from:
+**What goes to repair** (1,059 questions, 69%, at the 10% setting):
 
 | Group | n | Share | Implication for repair |
 |---|---|---|---|
-| Already correct, withheld by the gate | 398 | 37% | repair must not break these: needs a strict acceptance rule |
-| Wrong, but another of the 5 samples was right | 125 | 12% | fixable by choosing a different sample, no new SQL needed |
+| Already correct, withheld by the gate | 397 | 37% | repair must not break these: needs a strict acceptance rule |
+| Wrong, but another of the 5 samples was right | 123 | 12% | fixable by choosing a different sample, no new SQL needed |
 | Wrong, and no sample was right | 539 | 51% | needs genuinely new SQL |
 
-### Step 7 – Repair agent
+### Step 7 – Repair agent (extension, not evaluated)
+
+> **No repair results exist.** The code is tested with a stand-in model only. Do not quote repair as an
+> improvement until the GPU run below has been done and re-checked.
 
 **Why:** 69% of questions are not served at the 10% risk target. Repair gives the model a second,
 better-informed try at those questions: its earlier attempts, what went wrong with them, and facts
@@ -1052,10 +1065,10 @@ acceptance rule open.
    python scripts/07c_repair.py prepare               # -> data/repair/repair_r1/prompts.jsonl (9 MB)
    python scripts/07c_repair.py prepare --show 1471   # print one question's repair prompt
    ```
-   Result (2026-12-07): 1,062 prompts with a median of 2,528 tokens; all fit, and 8 were shortened.
-   Checks added: column notes 1,006, missing names 580, samples disagree 509, several columns 452,
-   NULLs 121, other errors 86, value not found 84, ambiguous column 62, integer division 39, value
-   spelled differently 12.
+   Result (canonical run): 1,059 prompts with a median of 2,535 tokens. 8 were shortened, and one
+   (5,637 tokens) is still 5 tokens over the limit of 5,632. Checks added: column notes 1,004, missing names
+   578, samples disagree 513, several columns 452, NULLs 121, other errors 89, value not found 84, ambiguous
+   column 62, integer division 39, value spelled differently 12.
 
 2. **Colab GPU** (~45–60 min on a T4: prompts are longer; the full first pass took 55 min for 1,534 questions). Upload
    `prompts.jsonl` to `MyDrive/sqlgate/repair/repair_r1/`. Run cells 1–4 of the notebook (GPU,
@@ -1084,18 +1097,21 @@ python -m pytest tests/test_agent.py -q      # expect: 5 passed
 Tested end to end on a laptop with the fake model (prepare → generate → execute → features →
 re-check, and a chained round 2). **No real repair results yet:** the GPU run is pending.
 
-### Step 7b – Per-candidate scoring (the classifier picks the query)
+### Step 7b – Extra experiment E6: the classifier picks the query
+
+This is not the main design. SQLGate serves the majority answer (Steps 3–6); E6 asks what would change if the
+classifier chose instead.
 
 **Why:** Steps 4–6 let majority vote pick the answer and the classifier only judge it. But on 124
 questions majority vote is wrong while another sample was right, and majority vote (53.6%) is 8.1 points below the oracle
 (61.7%, any of the 5 samples right). Here the classifier scores **every candidate** and the best one
-is served. Majority vote stays as the baseline (CLAUDE.md §2, §10).
+is served.
 
 **Run** (needs Step 3; the training takes ~15 min on CPU, so run it on Colab):
 ```bash
 python scripts/06b_candidate_features.py       # ~10 s -> data/features/full_v2/candidate_*.csv
 python scripts/07e_candidate_selection.py      # LR + RF -> results/candidate_selection/full_v2/
-python -m pytest tests/test_candidate.py -q    # expect: 4 passed
+python -m pytest tests/test_candidate.py -q    # expect: 5 passed
 ```
 
 **How it works:**
@@ -1116,22 +1132,23 @@ python -m pytest tests/test_candidate.py -q    # expect: 4 passed
 |---|---|
 | Greedy query | 50.8% |
 | Majority vote | 53.6% |
-| **Classifier picks, logistic regression** | **56.8%** |
+| Classifier picks, logistic regression | 56.8% |
 | Classifier picks, random forest | 56.1% |
 | Oracle (any of 5 right) | 61.7% |
 
-| Serving at ≤ 10% error | Coverage | Served error |
+| Gate with a 10% error target | Coverage | Served error |
 |---|---|---|
 | Majority vote + gate, LR | 28.8% | 9.5% |
 | Majority vote + gate, RF | 31.2% | 10.5% |
 | Classifier picks + gate, LR | 27.7% | 10.4% |
-| **Classifier picks + gate, RF** | **32.0%** | **9.6%** |
+| Classifier picks + gate, RF | 32.0% | 9.6% |
 
 What it means:
-- **The classifier closes 40% of the gap to the oracle** (+3.2 points with LR). It picks a different
-  answer from majority vote on 154 questions: 59 wrong → right, 10 right → wrong.
-- **Gating is about the same either way.** With RF it serves slightly more at slightly lower error;
-  with LR slightly less. The gain is in what is chosen, not in how much is served.
+- **The classifier picks slightly better answers.** +3.2 points with LR (95% interval by database
+  [+1.9, +4.3], better on 10 of 11 databases) and +2.5 with RF ([+1.8, +3.2], all 11). LR changes the
+  answer on 154 questions: 59 wrong → right, 10 right → wrong.
+- **Gating is not clearly different.** Coverage changes by +0.8 points with RF ([−2.3, +3.8]) and −1.1 with
+  LR ([−2.8, +0.7]). So majority vote + gate stays the main design.
 - Candidate-level ROC-AUC: LR 0.863, RF 0.872.
 
 **Repair from this gate** (Step 7 with the per-candidate gate). `07e` also writes
@@ -1154,6 +1171,36 @@ Check: re-checking an unchanged copy of the first-pass answers gives the same ch
 within 0.04 (only the two run-time features change between executions).
 With the LR gate, 1,109 questions go to repair: 490 already correct, 75 where another sample is correct,
 544 where none is.
+
+### Step 8 – E2, uncertainty, audit and the canonical run
+
+| Script | What it does | Output |
+|---|---|---|
+| `08_run_experiments.py` | E2 (feature-group ablation), 95% intervals that resample whole databases, leakage checks | `results/experiments/` |
+| `08b_report_facts.py` | dataset, prompt, generation and execution facts quoted in the report | `results/canonical/full_v2_facts/` |
+| `08c_run_to_run_sensitivity.py` | how much coverage and served error move between runs | same |
+| `09_protocol_audit.py` | checks folds, label isolation, gold-SQL isolation, candidate grouping; per-database results | `results/protocol_audit/` |
+| `10_canonical_run.py` | checks the inputs, runs 07, 07b, 07e, 08 and 09, saves everything with a manifest | `results/canonical/full_v2/` |
+| `11_check_report.py` | every number in the report equals the saved result; `--write` updates `report/CLAIMS.md` | exit code (runs in CI) |
+
+**E2: ROC-AUC of logistic regression with and without each group** (all 75 features: 0.875):
+
+| Group | Alone | Without it | Change [95% interval by database] | Databases that drop |
+|---|---|---|---|---|
+| Execution | 0.778 | 0.830 | −0.045 [−0.064, −0.031] | 11 / 11 |
+| Agreement | 0.792 | 0.853 | −0.022 [−0.031, −0.012] | 9 / 11 |
+| Confidence | 0.780 | 0.869 | −0.005 [−0.017, +0.005] | 6 / 11 |
+| SQL structure | 0.713 | 0.870 | −0.005 [−0.010, −0.000] | 9 / 11 |
+| Question–SQL fit | 0.667 | 0.881 | +0.006 [+0.001, +0.012] | 2 / 11 |
+
+Execution and agreement clearly matter. The other three effects are too small to support a claim with 11
+databases. No feature was added or removed because of this table.
+
+**Why two runs differ.** Run times are features and change on every execution. Executing all 9,204 queries
+again on the same laptop gave identical labels, but the gate moved from 31.0% coverage at 10.5% error to
+28.9% at 8.4%. Differences of about two points between runs are therefore noise. That is enough to account
+for the earlier 30.8% at 9.7%, though the exact cause of that run's difference cannot be confirmed without
+its execution files.
 
 ---
 
@@ -1222,7 +1269,9 @@ thrombosis_prediction, toxicology). Difficulty: 860 simple / 443 moderate / 231 
 | `src/sqlgate/features/` | reliability features (5 groups) ✅ |
 | `src/sqlgate/models/` | classifiers, training, calibration, evaluation ✅ |
 | `src/sqlgate/decision/` | serve / repair / abstain gate ✅ |
-| `src/sqlgate/agent/` | repair agent and its tools ✅ (GPU run pending) |
+| `src/sqlgate/agent/` | repair agent and its tools (built, not evaluated) |
 | `src/sqlgate/api/`, `src/sqlgate/dashboard/` | FastAPI service and Streamlit dashboard |
 | `tests/` | tests (`python -m pytest -q`) |
-| `results/` | figures and tables for the report (not committed) |
+| `results/canonical/` | the saved canonical run behind the report (committed); other `results/` folders are not |
+| `report/` | report source and `CLAIMS.md` (each number with its source) |
+| `.github/workflows/tests.yml` | CI: tests and the report check |
