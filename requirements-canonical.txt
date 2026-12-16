@@ -1,0 +1,14 @@
+# Versions used for the canonical run (Python 3.10.9). Use as constraints:
+#   pip install -c requirements-canonical.txt -e . pytest
+numpy==2.2.6
+scipy==1.15.3
+pandas==2.3.3
+scikit-learn==1.7.2
+joblib==1.6.0
+threadpoolctl==3.8.0
+sqlglot==30.40.0
+PyYAML==6.0.4
+matplotlib==3.10.9
+tqdm==4.70.1
+tokenizers==0.23.3
+pytest==9.2.0

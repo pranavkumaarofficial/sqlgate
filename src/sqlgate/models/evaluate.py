@@ -77,3 +77,17 @@ def bootstrap_auc_diff(y: np.ndarray, p_a: np.ndarray, p_b: np.ndarray, n_boot: 
     point = roc_auc_score(y, p_a) - roc_auc_score(y, p_b)
     lo, hi = np.percentile(diffs, [2.5, 97.5])
     return float(point), float(lo), float(hi)
+
+
+def database_bootstrap(db_ids: np.ndarray, stat, n_boot: int = 2000, seed: int = 42) -> tuple[float, float, float]:
+    """stat(row_indices) on all rows, with a 95% interval from resampling whole databases.
+
+    Questions about one database are not independent, so resampling questions gives intervals that are
+    too narrow. Here each resample draws databases with replacement and keeps all their rows. With only
+    11 databases the interval is itself approximate: read it next to the per-database differences."""
+    db_ids = np.asarray(db_ids)
+    rows = [np.flatnonzero(db_ids == d) for d in sorted(set(db_ids.tolist()))]
+    rng = np.random.default_rng(seed)
+    vals = [stat(np.concatenate([rows[j] for j in rng.integers(0, len(rows), len(rows))])) for _ in range(n_boot)]
+    lo, hi = np.nanpercentile(vals, [2.5, 97.5])
+    return float(stat(np.arange(len(db_ids)))), float(lo), float(hi)

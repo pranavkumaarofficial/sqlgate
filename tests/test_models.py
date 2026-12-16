@@ -4,7 +4,7 @@ import pytest
 
 from sqlgate.models.calibration import expected_calibration_error, fit_calibrator
 from sqlgate.models.classifiers import BASELINES, CLASSIFIERS, make_classifier
-from sqlgate.models.evaluate import aurc, coverage_at_risk, metrics, risk_coverage_curve, threshold_for_risk
+from sqlgate.models.evaluate import aurc, coverage_at_risk, database_bootstrap, metrics, risk_coverage_curve, threshold_for_risk
 from sqlgate.models.train import fit_gate, lodo_predictions
 
 
@@ -91,3 +91,18 @@ def test_lodo_scores_each_row_once_with_unseen_database(monkeypatch):
         assert db not in train_dbs  # the test database never reaches training, tuning or calibration
     assert (pred.groupby("test_db")["threshold"].nunique() == 1).all()
     assert metrics(y, pred["p_cal"])["roc_auc"] > 0.7
+
+
+def test_database_bootstrap_resamples_whole_databases():
+    dbs = np.array(["a"] * 50 + ["b"] * 50)
+    x = np.array([0.0] * 50 + [1.0] * 50)
+    sizes = set()
+
+    def stat(i):
+        sizes.add(x[i].mean())
+        return x[i].mean()
+
+    point, lo, hi = database_bootstrap(dbs, stat, n_boot=200)
+    assert point == 0.5 and (lo, hi) == (0.0, 1.0)
+    assert sizes == {0.0, 0.5, 1.0}  # only whole databases are drawn: never a partial mix
+    assert database_bootstrap(dbs, stat, n_boot=200) == (point, lo, hi)

@@ -1,0 +1,55 @@
+{
+  "dataset": {
+    "questions": "BIRD dev, cleaned release 2025-11-06 (birdsql/bird_sql_dev_20251106), 1,534 questions",
+    "questions_sha256": "ffd8018378ddb1a8794753e0a31cfc81862ff7318a5184c22f3dc4ce03a03feb",
+    "databases": "BIRD dev databases, release 2024-06-27 (11 SQLite databases)",
+    "generation": {
+      "settings": {
+        "model": "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ",
+        "prompt_version": "v1",
+        "prompt": {
+          "n_examples": 3,
+          "max_value_len": 40
+        },
+        "greedy": true,
+        "n_candidates": 5,
+        "temperature": 0.8,
+        "top_p": 0.95,
+        "max_new_tokens": 512,
+        "top_k_logprobs": 5,
+        "seed": 42
+      },
+      "environment": {
+        "backend": "vllm",
+        "model": "Qwen/Qwen2.5-Coder-7B-Instruct-AWQ",
+        "vllm_version": "0.34.0",
+        "torch_version": "2.14.0+cu130",
+        "gpu": "Tesla T4"
+      },
+      "started_at": "2026-12-06T16:43:52+00:00"
+    }
+  },
+  "releases": {
+    "data-full_v2": {
+      "asset": "full_v2.zip",
+      "sha256": "cb5cfe5550f7bff95daf367c04d0d8def0c0b6193483c30484add004afcf14de",
+      "contents": "generated SQL (Step 2)"
+    },
+    "exec-full_v2": {
+      "asset": "exec_full_v2.zip",
+      "sha256": "d3ac062cf9037e0ed718ff60a8b6bcbd555b150ba534089ea0d0a861a2176db5",
+      "contents": "execution results, labels, features, reference results, folds (Steps 1.3-4 and 7b)"
+    }
+  },
+  "files": {
+    "data/executions/full_v2/executions.jsonl": "a95c9f8f1280af568a888381ce27f2d1728f6994c38061990979677ca6fa2210",
+    "data/executions/full_v2/labels.csv": "5ea433497b7ed50b364617f03c995f5b5175f5fba2048e7a4a1e1f865241185c",
+    "data/executions/full_v2/selection.csv": "53c24d3d89f65d51cf5e91147342dc925eca76fae21aa21e8640352bc1c568be",
+    "data/features/full_v2/features.csv": "1e21a8ce2e39737a764c7fce974213fadc9034a92744ddb7ffb7bcecbbe16ce2",
+    "data/features/full_v2/feature_groups.json": "2f23d9efdb4354330f4dca590d93bdb928635d938d3a56e2d597206b38b66c68",
+    "data/features/full_v2/candidate_features.csv": "cfe1a0a27084e18b65167c9c5aef618ef8537ad4be982a450181b8439dab89a5",
+    "data/features/full_v2/candidate_labels.csv": "83859f6e6eb64619f6303833ff8c1a742a20d0fd3e3d61840db61474ab6f0a2d",
+    "data/reference/gold_results.jsonl": "8a9d960ed2ce4fa21bf400c621c53316ae3a400428a945efd6007811305f952a",
+    "data/splits/folds.csv": "267f8ce41f0d56f01f1642d5b0615696e5fb774c442c56b5f378c6bb654a29ad"
+  }
+}
