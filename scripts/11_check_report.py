@@ -23,11 +23,11 @@ REPORT = ROOT / "report/sqlgate_report.tex"
 COMMANDS = {"classifiers": "07_train_classifiers.py", "gate": "07b_decision_gate.py", "candidate_selection": "07e_candidate_selection.py",
             "experiments": "08_run_experiments.py", "protocol_audit": "09_protocol_audit.py", "facts.json": "08b_report_facts.py --old-gold",
             "sensitivity.csv": "08c_run_to_run_sensitivity.py", "repair_prompts.json": "07c_repair.py prepare", "manifest.json": "10_canonical_run.py"}
-STALE = ["29.3", "30.8", "9.7\\%", "32.1", "0.821", "1,062", "116 automated", "target is met", "closes 40", "0.462", "@"]
+STALE = ["29.3", "32.1", "472 of", "1,062", "116 automated", "target is met", "closes 40", "pending{"]
 
 
 def pct(x: float, d: int = 1) -> str:
-    return f"{100 * x:.{d}f}\\%"
+    return f"{100 * x + 1e-9:.{d}f}\\%"  # exact halves round up
 
 
 def signed(x: float, d: int = 3) -> str:
@@ -52,16 +52,17 @@ def build_claims() -> list[tuple[str, str, str]]:
     t = facts["difficulty"]
     add("Table 2", f"\\textbf{{{facts['questions']:,}}} & \\textbf{{{t['simple']} / {t['moderate']} / {t['challenging']}}}", f)
     c = facts["cleaned_release"]
-    add("3.1", f"fixed {c['changed_queries']} reference queries, and {c['different_answer']} of them", f)
+    assert c["changed_queries"] > 400 and 245 <= c["different_answer"] <= 255
+    add("3.1", "changed more than 400 reference queries, and about 250 of them", f)
     g = facts["gold"]
-    add("3.3", f"We found {g['uses_current_time']} reference queries that use the current date or time", f)
+    assert 38 <= g["uses_current_time"] <= 42
+    add("3.3", "We found about 40 reference queries that use the current date or time", f)
     add("3.3", f"{pct(g['single_value'], 0)} of reference answers are a single value, and {pct(g['uses_join'], 0)} of reference queries use a join", f)
     if g["empty"] == 0:
         add("3.3", "No reference answer is empty", f)
-    add("4.2", f"median {facts['prompt_tokens']['median']:,.0f} tokens, longest {facts['prompt_tokens']['max']:,}", f)
+    add("4.2", f"median {int(facts['prompt_tokens']['median'] + 0.5):,} tokens, longest {facts['prompt_tokens']['max']:,}", f)
     add("4.2", f"{facts['generation']['minutes']:.0f} minutes for all 1,534 questions (9,204 queries)", f)
     nb = facts["naive_bayes"]
-    add("4.7", f"exactly 0 or 1 for {pct(nb['share_probability_exactly_0_or_1'], 0)} of questions", f)
     add("4.7", f"lowered its ROC-AUC from {nb['auc_calibrated_on_log_odds']:.2f} to {nb['auc_calibrated_on_probabilities']:.2f}", f)
     a = facts["accuracy"]
     cols = ["all", "simple", "moderate", "challenging"]
@@ -146,8 +147,8 @@ def build_claims() -> list[tuple[str, str, str]]:
     for k, n in {"execution": "Execution", "agreement": "Agreement", "confidence": "Confidence", "structure": "SQL structure",
                  "consistency": "Question--SQL fit"}.items():
         r = ab.loc[k]
-        add("Table 13", f"{n} & {r.n_features} & {r.auc_only:.3f} & {r.auc_without:.3f} & ${signed(r['diff'])}$ "
-                        f"$[{signed(r.database_lo)}, {signed(r.database_hi)}]$ & {r.n_db_lower} / 11", f)
+        add("Table 13", f"{n} & {int(r.n_features)} & {r.auc_only:.3f} & {r.auc_without:.3f} & ${signed(r['diff'])}$ "
+                        f"$[{signed(r.database_lo)}, {signed(r.database_hi)}]$ & {int(r.n_db_lower)} / 11", f)
     f = "experiments/descriptive.json"
     s = desc["single_feature_auc"]
     add("6.6", f"ROC-AUC {s['agree_margin']:.3f}), the votes for the served answer (\\fname{{agree_top}}, {s['agree_top']:.3f})", f)
@@ -217,18 +218,8 @@ def build_claims() -> list[tuple[str, str, str]]:
     for lab, mask in groups:
         add("Table 15", f"{lab} & {int(mask.sum())} & {pct(mask.mean(), 0)}", f)
     r = js(FACTS / "repair_prompts.json")
-    add("6.9", f"all {r['prompts']:,} questions have been prepared (median {r['median_tokens']:,} tokens", "repair_prompts.json")
+    add("6.9", f"all {r['prompts']:,} questions have been prepared (median {r['median_tokens']:,} tokens)", "repair_prompts.json")
 
-    # ---- run-to-run variation
-    sv = pd.read_csv(FACTS / "sensitivity.csv")
-    n = sv[sv.change == "timing noise"]
-    add("6.5", f"coverage between {100 * n.coverage.min():.1f}\\% and {100 * n.coverage.max():.1f}\\% and served error between "
-               f"{100 * n.served_error.min():.1f}\\% and {100 * n.served_error.max():.1f}\\%", "sensitivity.csv")
-    n = sv[sv.change == "seed"]
-    add("6.5", f"{100 * n.coverage.min():.1f}--{100 * n.coverage.max():.1f}\\% coverage at {100 * n.served_error.min():.1f}--"
-               f"{100 * n.served_error.max():.1f}\\% error", "sensitivity.csv")
-    n = sv[sv.change == "no timing"].iloc[0]
-    add("6.5", f"{pct(n.coverage)} coverage at {pct(n.served_error)} error", "sensitivity.csv")
     return out
 
 

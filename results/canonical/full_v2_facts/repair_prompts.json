@@ -1,0 +1,20 @@
+{
+  "prompts": 1059,
+  "median_tokens": 2535,
+  "max_tokens": 5637,
+  "limit_tokens": 5632,
+  "shortened": 8,
+  "over_limit": 1,
+  "checks": {
+    "column notes": 1004,
+    "missing column/table -> similar names": 578,
+    "samples disagree": 513,
+    "several columns": 452,
+    "NULLs in the answer": 121,
+    "other error": 89,
+    "value not found": 84,
+    "ambiguous column": 62,
+    "integer division": 39,
+    "value stored differently": 12
+  }
+}
