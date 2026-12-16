@@ -1,0 +1,199 @@
+{
+  "questions": 1534,
+  "difficulty": {
+    "simple": 860,
+    "moderate": 443,
+    "challenging": 231
+  },
+  "per_db": {
+    "california_schools": {
+      "n": 89,
+      "simple": 36,
+      "challenging": 30,
+      "moderate": 23,
+      "majority_accuracy": 0.2808988764044944
+    },
+    "card_games": {
+      "n": 191,
+      "simple": 125,
+      "moderate": 53,
+      "challenging": 13,
+      "majority_accuracy": 0.6020942408376964
+    },
+    "codebase_community": {
+      "n": 186,
+      "simple": 151,
+      "moderate": 30,
+      "challenging": 5,
+      "majority_accuracy": 0.5645161290322581
+    },
+    "debit_card_specializing": {
+      "n": 64,
+      "simple": 43,
+      "moderate": 17,
+      "challenging": 4,
+      "majority_accuracy": 0.5
+    },
+    "european_football_2": {
+      "n": 129,
+      "simple": 65,
+      "moderate": 50,
+      "challenging": 14,
+      "majority_accuracy": 0.6821705426356589
+    },
+    "financial": {
+      "n": 106,
+      "challenging": 57,
+      "moderate": 25,
+      "simple": 24,
+      "majority_accuracy": 0.14150943396226415
+    },
+    "formula_1": {
+      "n": 174,
+      "simple": 117,
+      "moderate": 43,
+      "challenging": 14,
+      "majority_accuracy": 0.46551724137931033
+    },
+    "student_club": {
+      "n": 158,
+      "simple": 101,
+      "moderate": 48,
+      "challenging": 9,
+      "majority_accuracy": 0.7341772151898734
+    },
+    "superhero": {
+      "n": 129,
+      "simple": 81,
+      "moderate": 33,
+      "challenging": 15,
+      "majority_accuracy": 0.8527131782945736
+    },
+    "thrombosis_prediction": {
+      "n": 163,
+      "moderate": 85,
+      "simple": 50,
+      "challenging": 28,
+      "majority_accuracy": 0.4233128834355828
+    },
+    "toxicology": {
+      "n": 145,
+      "simple": 67,
+      "challenging": 42,
+      "moderate": 36,
+      "majority_accuracy": 0.45517241379310347
+    }
+  },
+  "gold": {
+    "empty": 0,
+    "single_value": 0.5495436766623207,
+    "uses_join": 0.7529335071707953,
+    "uses_current_time": 40,
+    "slowest_seconds": 814.0594
+  },
+  "accuracy": {
+    "all": {
+      "n": 1534,
+      "greedy": 0.5084745762711864,
+      "majority": 0.5358539765319427,
+      "oracle": 0.6166883963494133
+    },
+    "challenging": {
+      "n": 231,
+      "greedy": 0.24242424242424243,
+      "majority": 0.2683982683982684,
+      "oracle": 0.3203463203463203
+    },
+    "moderate": {
+      "n": 443,
+      "greedy": 0.39954853273137697,
+      "majority": 0.4469525959367946,
+      "oracle": 0.5259593679458239
+    },
+    "simple": {
+      "n": 860,
+      "greedy": 0.6360465116279069,
+      "majority": 0.6534883720930232,
+      "oracle": 0.7430232558139535
+    }
+  },
+  "by_agreement": {
+    "0": {
+      "n": 88,
+      "accuracy": 0.0
+    },
+    "1": {
+      "n": 153,
+      "accuracy": 0.16339869281045752
+    },
+    "2": {
+      "n": 167,
+      "accuracy": 0.2754491017964072
+    },
+    "3": {
+      "n": 227,
+      "accuracy": 0.3744493392070485
+    },
+    "4": {
+      "n": 232,
+      "accuracy": 0.5862068965517241
+    },
+    "5": {
+      "n": 667,
+      "accuracy": 0.7946026986506747
+    }
+  },
+  "execution": {
+    "queries": 9204,
+    "failed": 1599,
+    "errors": {
+      "no_such_column": 1243,
+      "ambiguous_column": 129,
+      "syntax": 86,
+      "function": 81,
+      "no_such_table": 33,
+      "timeout": 16,
+      "other": 9,
+      "multiple_statements": 2
+    }
+  },
+  "served_empty": {
+    "n": 95,
+    "correct": 0
+  },
+  "generation": {
+    "questions": 1534,
+    "minutes": 55.21249999999999,
+    "gpu": "Tesla T4",
+    "vllm": "0.34.0"
+  },
+  "question_721": {
+    "correct": 6,
+    "same_sql_as_greedy": 4
+  },
+  "prompt_tokens": {
+    "median": 2285.5,
+    "max": 5001
+  },
+  "naive_bayes": {
+    "share_probability_exactly_0_or_1": 0.10365058670143416,
+    "auc_calibrated_on_log_odds": 0.8207988189945051,
+    "auc_calibrated_on_probabilities": 0.7112960988545339
+  },
+  "isotonic": {
+    "logistic_regression": {
+      "roc_auc": 0.8712743309002433,
+      "coverage": 0.3455019556714472,
+      "served_error": 0.12452830188679243
+    },
+    "random_forest": {
+      "roc_auc": 0.877407460564805,
+      "coverage": 0.36766623207301175,
+      "served_error": 0.11702127659574468
+    }
+  },
+  "cleaned_release": {
+    "changed_queries": 406,
+    "different_answer": 253
+  }
+}

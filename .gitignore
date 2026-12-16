@@ -22,3 +22,4 @@ models_store/
 
 # The canonical run behind the report is committed (scripts/10_canonical_run.py)
 !results/canonical/full_v2/
+!results/canonical/full_v2_facts/

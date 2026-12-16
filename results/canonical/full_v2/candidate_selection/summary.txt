@@ -1,0 +1,23 @@
+Run full_v2: 6310 candidates, 1534 questions, target served error 10%, platt calibration. All numbers are on unseen databases (leave-one-database-out).
+
+Which answer is chosen (accuracy over all questions):
+  greedy query                    50.8%
+  majority vote (baseline)        53.6%
+  classifier picks: logistic_regression 56.8%
+  classifier picks: random_forest 56.1%
+  oracle (any of 5 correct)       61.7%
+
+Serving at <= 10% error (threshold chosen on training databases):
+  setup                                             coverage served err    AUC   AURC
+  majority vote + gate: logistic_regression            28.8%       9.5%  0.875  0.207
+  majority vote + gate: random_forest                  31.2%      10.5%  0.882  0.199
+  classifier picks + gate: logistic_regression         27.7%      10.4%  0.857  0.196
+  classifier picks + gate: random_forest               32.0%       9.6%  0.867  0.189
+
+Candidate-level ROC-AUC (each query scored separately): logistic_regression 0.863, random_forest 0.872
+
+Where the classifier's pick differs from majority vote (a different answer, not just another sample):
+  logistic_regression   154 questions: wrong->right 59, right->wrong 10
+  random_forest         127 questions: wrong->right 50, right->wrong 12
+
+Decisions for Step 7 (random_forest) -> results/candidate_selection/full_v2/decisions.csv: serve 491, repair 1043 (already correct 416, another sample correct 85, none correct 542)

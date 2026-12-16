@@ -1,0 +1,51 @@
+Run full_v2: 1534 questions, 75 features, 11 databases
+
+Experiment 2: feature-group ablation, logistic_regression, all features ROC-AUC 0.875
+  group          #  alone  without  change     95% by database     95% by question  databases where it drops
+  execution     13  0.778    0.830  -0.045  [-0.064, -0.031]    [-0.057, -0.033]    11/11
+  agreement     11  0.792    0.853  -0.022  [-0.031, -0.012]    [-0.032, -0.013]    9/11
+  confidence    14  0.780    0.869  -0.005  [-0.017, +0.005]    [-0.013, +0.001]    6/11
+  structure     20  0.713    0.870  -0.005  [-0.010, -0.000]    [-0.010, -0.000]    9/11
+  consistency   17  0.667    0.881  +0.006  [+0.001, +0.012]    [+0.001, +0.011]    2/11
+
+Database-level 95% intervals (E1, E4, E6)
+  E1 ROC-AUC decision_tree - baseline_agreement                     +0.038 [+0.010, +0.069]  higher in 11/11 databases
+  E1 ROC-AUC decision_tree - baseline_logprob                       +0.118 [+0.081, +0.159]  higher in 11/11 databases
+  E1 ROC-AUC logistic_regression - baseline_agreement               +0.103 [+0.081, +0.126]  higher in 11/11 databases
+  E1 ROC-AUC logistic_regression - baseline_logprob                 +0.183 [+0.158, +0.208]  higher in 11/11 databases
+  E1 ROC-AUC mlp - baseline_agreement                               +0.095 [+0.074, +0.116]  higher in 11/11 databases
+  E1 ROC-AUC mlp - baseline_logprob                                 +0.175 [+0.147, +0.203]  higher in 11/11 databases
+  E1 ROC-AUC naive_bayes - baseline_agreement                       +0.049 [+0.031, +0.069]  higher in 11/11 databases
+  E1 ROC-AUC naive_bayes - baseline_logprob                         +0.129 [+0.104, +0.155]  higher in 11/11 databases
+  E1 ROC-AUC random_forest - baseline_agreement                     +0.110 [+0.087, +0.137]  higher in 11/11 databases
+  E1 ROC-AUC random_forest - baseline_logprob                       +0.190 [+0.167, +0.213]  higher in 11/11 databases
+  E1 ROC-AUC random_forest - logistic_regression                    +0.007 [-0.001, +0.014]  higher in 6/11 databases
+  E1 ROC-AUC random_forest - mlp                                    +0.015 [+0.002, +0.026]  higher in 7/11 databases
+  E1 baseline_logprob: coverage                                     +0.017 [+0.004, +0.035]
+  E1 baseline_logprob: served error                                 +0.154 [+0.000, +0.239]
+  E1 decision_tree: coverage                                        +0.072 [+0.028, +0.118]
+  E1 decision_tree: served error                                    +0.108 [+0.000, +0.147]
+  E1 logistic_regression: coverage                                  +0.288 [+0.200, +0.370]
+  E1 logistic_regression: served error                              +0.095 [+0.071, +0.123]
+  E1 mlp: coverage                                                  +0.261 [+0.179, +0.340]
+  E1 mlp: served error                                              +0.093 [+0.066, +0.122]
+  E1 naive_bayes: coverage                                          +0.075 [+0.034, +0.121]
+  E1 naive_bayes: served error                                      +0.104 [+0.034, +0.148]
+  E1 random_forest: coverage                                        +0.312 [+0.221, +0.400]
+  E1 random_forest: served error                                    +0.105 [+0.076, +0.137]
+  E4 gate: coverage                                                 +0.310 [+0.220, +0.396]
+  E4 gate: served error                                             +0.105 [+0.076, +0.138]
+  E6 accuracy: logistic_regression picks - majority vote            +0.032 [+0.019, +0.043]  higher in 10/11 databases
+  E6 logistic_regression picks + gate: coverage                     +0.277 [+0.194, +0.358]
+  E6 logistic_regression picks + gate: served error                 +0.104 [+0.071, +0.142]
+  E6 coverage: logistic_regression picks + gate - majority vote + gate -0.011 [-0.028, +0.007]
+  E6 accuracy: random_forest picks - majority vote                  +0.025 [+0.018, +0.032]  higher in 11/11 databases
+  E6 random_forest picks + gate: coverage                           +0.320 [+0.231, +0.413]
+  E6 random_forest picks + gate: served error                       +0.096 [+0.063, +0.135]
+  E6 coverage: random_forest picks + gate - majority vote + gate    +0.008 [-0.023, +0.038]
+
+Strongest single features: agree_margin 0.795, agree_share 0.793, agree_top 0.793, conf_served_mean_lp 0.704, conf_greedy_mean_lp 0.685, conf_all_mean_lp 0.684
+Strongest negative:        conf_all_mean_entropy 0.282, conf_served_mean_entropy 0.287, sql_n_distinct 0.298, conf_served_log_tokens 0.304, sql_log_chars 0.315, fit_q_n_words 0.327
+shape: accuracy_1_column 0.659, accuracy_4plus_columns 0.046, wrong_served 624, wrong_different_n_columns 176, wrong_extra_columns 114
+integer_division: n 41, accuracy 0.049
+checks: shuffled_labels_auc [0.519 0.461 0.514 0.48  0.483], nonempty_n 1351, nonempty_auc 0.835, nonempty_auc_agreement 0.757, unanimous_n 667, unanimous_auc 0.764

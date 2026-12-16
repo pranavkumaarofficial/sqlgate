@@ -1,0 +1,1530 @@
+% SQLGate: COMPSCI 589 final project report.
+% Compile with pdflatex (Overleaf works out of the box): pdflatex sqlgate_report.tex (twice, for references).
+
+\documentclass[11pt]{article}
+
+% ---------------------------------------------------------------- packages
+\usepackage[letterpaper, margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[utf8]{inputenc}
+\usepackage{microtype}
+\usepackage{amsmath, amssymb}
+\usepackage{xcolor}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{enumitem}
+\usepackage{caption}
+\usepackage{float}
+\usepackage{titlesec}
+\usepackage[most]{tcolorbox}
+\usepackage{tikz}
+\usetikzlibrary{positioning, arrows.meta, shapes.geometric, calc}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\usepackage{hyperref}
+
+% ---------------------------------------------------------------- colours and styles
+\definecolor{hwred}{RGB}{160,20,40}
+\definecolor{hwblue}{RGB}{25,45,170}
+\definecolor{hwpink}{RGB}{253,236,238}
+\definecolor{hwlav}{RGB}{238,240,250}
+\definecolor{codegray}{RGB}{246,246,246}
+\definecolor{barA}{RGB}{70,110,190}
+\definecolor{barB}{RGB}{200,90,70}
+\definecolor{barC}{RGB}{120,170,110}
+\hypersetup{colorlinks=true, linkcolor=hwblue, citecolor=hwblue, urlcolor=hwblue}
+
+% Section headings: black and bold (like the homework); subsections in blue.
+\titleformat{\section}{\Large\bfseries}{\thesection}{0.8em}{}
+\titleformat{\subsection}{\large\bfseries\color{hwblue}}{\thesubsection}{0.7em}{}
+\titleformat{\subsubsection}{\normalsize\bfseries}{\thesubsubsection}{0.6em}{}
+\titlespacing*{\section}{0pt}{2.2ex plus 1ex}{1.2ex}
+\titlespacing*{\subsection}{0pt}{1.8ex plus 1ex}{0.9ex}
+
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\setlist{itemsep=0.15em, topsep=0.3em}
+\captionsetup{font=small, labelfont=bf, width=0.92\linewidth}
+\renewcommand{\arraystretch}{1.15}
+
+% Boxes in the style of the homework handouts.
+\newtcolorbox{keybox}[1][]{enhanced, sharp corners, colback=hwpink, colframe=black,
+  boxrule=0.5pt, left=8pt, right=8pt, top=6pt, bottom=6pt, #1}
+\newtcolorbox{notebox}[1][]{enhanced, sharp corners, colback=hwlav, colframe=black,
+  boxrule=0.5pt, left=8pt, right=8pt, top=6pt, bottom=6pt, #1}
+\newtcolorbox{codebox}{enhanced, sharp corners, colback=codegray, colframe=black!40,
+  boxrule=0.4pt, left=6pt, right=6pt, top=4pt, bottom=4pt, fontupper=\small\ttfamily}
+
+% Feature / file names with underscores, e.g. \fname{agree_top}.
+\newcommand{\fname}[1]{\texttt{\detokenize{#1}}}
+\newcommand{\takeaway}[1]{\textbf{\color{hwblue}#1}}
+
+% ================================================================ document
+\begin{document}
+
+% ---------------------------------------------------------------- title
+\begin{center}
+  {\large COMPSCI 589 Final Project -- Fall 2026}\\[0.3em]
+  {\small University of Massachusetts Amherst \;\textbullet\; Instructor: Prof.\ Bruno Castro da Silva}\\[1.4em]
+  {\LARGE\bfseries SQLGate: Knowing When to Trust\\[0.25em] a Local Text-to-SQL Model}\\[0.8em]
+  {\large A machine-learning reliability gate for LLM-generated SQL}\\[1.3em]
+  {\large Shamitha Theertha Prasanna \qquad Nitish Rathore \qquad Pranav Kumaar}\\[0.6em]
+  {\color{hwred} December 2026}
+\end{center}
+
+\vspace{0.6em}
+
+\begin{keybox}
+\textbf{Abstract.}
+Small language models that run on local hardware can turn a plain-English question into an SQL
+query, but they are wrong about half of the time, and a wrong answer looks just as convincing as a
+right one. \textbf{SQLGate} adds a machine-learning layer that predicts, for each question, whether
+the answer we are about to show is correct. A local model (Qwen2.5-Coder-7B, 4-bit) writes five
+sampled SQL queries and one greedy query for each of the 1,534 questions of the cleaned BIRD
+development set. We run them safely on the database, select an answer, and describe each
+question with 75 numbers: how the queries ran, how much they agree, how confident the model was,
+how the SQL is built and whether it matches what the question asks. Five classical classifiers
+learn to predict correctness from these features. All results use leave-one-database-out
+cross-validation over the 11 databases, so every score is measured on a database the model has
+never seen, and every threshold is chosen on the training databases only. The best classifiers
+(random forest and logistic regression) reach a ROC-AUC of \textbf{0.88}, against 0.77 for sample agreement alone and 0.69 for the model's own token
+probability. Used as a gate with a 10\% error \emph{target}, SQLGate answers \textbf{31.0\%} of questions
+with \textbf{10.5\%} error, where serving everything gives 46.4\% error and neither single-signal baseline
+can answer a useful share. The target is not a guarantee: error is above 10\% on 5 of the 11 unseen
+databases. In an extra experiment, letting the classifier choose \emph{which} candidate to serve raises
+accuracy from 53.6\% (majority vote) to 56.1--56.8\%. We also built a bounded repair agent for the questions
+the gate holds back; it has \textbf{not been evaluated}, so we make no claim that repair helps.
+\end{keybox}
+
+\tableofcontents
+\newpage
+
+% ================================================================ 1
+\section{Introduction}
+
+\subsection{Problem statement}
+
+Text-to-SQL systems let people ask questions of a database in plain English:
+\emph{``How many superheroes have blue eyes?''} becomes
+\texttt{SELECT COUNT(*) FROM superhero JOIN colour \dots\ WHERE colour = 'Blue'}, and the database
+returns \texttt{234}. Large hosted models do this well, but many organisations cannot send their
+data to an external service. Models small enough to run locally (7 billion parameters on a single
+free GPU) keep the data private, but they answer only about half of the questions in a realistic
+benchmark correctly~\cite{bird}.
+
+The dangerous part is not that the model is often wrong; it is that \textbf{a wrong answer looks
+exactly like a right one}. Both are a neat table of numbers. A user who cannot read SQL has no way
+to tell them apart.
+
+\begin{keybox}
+\textbf{Problem.} Given a question, its database and a handful of SQL queries written by a local
+language model, \textbf{predict the probability that the answer we would show is correct}, and use
+this probability to decide whether to \textbf{serve} the answer, try to \textbf{repair} it, or
+\textbf{abstain} (say ``I am not sure'').
+\end{keybox}
+
+This is a binary classification problem: one example per question, label 1 if the served answer
+is correct and 0 otherwise. The labels can be produced automatically, by running the benchmark's
+reference (``gold'') SQL query and comparing results, so no manual annotation is needed.
+
+\subsection{Why machine learning?}
+
+There are several natural ``rules of thumb'' for spotting a wrong answer: the five sampled queries
+disagree with each other, the model was unsure while writing the query, the query returned nothing,
+the question says ``how many'' but the query has no \texttt{COUNT}. Each signal helps, but none is
+enough on its own. For example, when all five samples agree, the answer is still wrong one time in
+five, because the model repeats the same mistake (Section~\ref{sec:res-gen}). Combining many weak
+signals into one well-calibrated probability is exactly what a supervised classifier does.
+
+We deliberately keep the language model \textbf{frozen}: we never train or fine-tune it. The
+machine learning in this project is the classifier that judges the model's output, and the focus of
+the report is how well that classifier works, how trustworthy its probabilities are, and whether it
+still works on databases it has never seen.
+
+\subsection{Contributions}
+
+\begin{enumerate}
+  \item \textbf{A reproducible data pipeline}: 9,204 generated SQL queries (6 per question) for all
+        1,534 questions of the cleaned BIRD development set, with token-level probabilities, run
+        safely on the databases and labelled automatically (Sections~\ref{sec:data}--\ref{sec:methods}).
+  \item \textbf{75 reliability features in five groups} that use only information available when a
+        real user asks a question, never the reference answer (Section~\ref{sec:features}).
+  \item \textbf{A comparison of five classifiers} (Naive Bayes, logistic regression, decision tree,
+        random forest, MLP) against two single-signal baselines, with nested leave-one-database-out
+        cross-validation and calibration (Sections~\ref{sec:classifiers} and~\ref{sec:res-e1}).
+  \item \textbf{A decision gate} that aims at a target error rate, and an analysis of
+        when that target holds and when it does not (Section~\ref{sec:res-gate}).
+  \item \textbf{An extra experiment on answer selection}: the classifier, instead of majority vote,
+        chooses which candidate to serve (Section~\ref{sec:res-e6}).
+  \item \textbf{The design and code of a bounded repair agent} for the questions the gate holds back,
+        as an extension that is not yet evaluated (Section~\ref{sec:repair}).
+\end{enumerate}
+
+% ================================================================ 2
+\section{Related Work}
+
+\paragraph{Text-to-SQL benchmarks.}
+BIRD~\cite{bird} is a large text-to-SQL benchmark built on real, messy databases, with an
+``evidence'' hint per question and execution accuracy as its metric: a predicted query is correct
+if it returns the same result as the reference query. Recent audits found that a substantial share
+of BIRD's reference queries are themselves wrong~\cite{jin2026}; the benchmark authors released a
+cleaned development set in November 2025, which is the version we use.
+
+\paragraph{Sampling and agreement.}
+Sampling several answers from a language model and taking the most common one
+(\emph{self-consistency}) is a strong and simple way to improve accuracy~\cite{selfconsistency}. For
+SQL, the natural unit to vote on is the \emph{execution result}, since many different queries
+produce the same answer. How strongly the samples agree is also a well-known signal of correctness,
+and it is the first baseline our classifiers must beat.
+
+\paragraph{Confidence estimation and error detection for text-to-SQL.}
+Somov and Tutubalina~\cite{somov2025} study confidence estimation for detecting errors in
+text-to-SQL output, and TrustSQL~\cite{trustsql} evaluates text-to-SQL systems that may abstain
+instead of answering. Our work is in the same spirit, but uses a small, fully local model and
+classical, interpretable classifiers over hand-designed features, and puts the emphasis on
+evaluation across unseen databases.
+
+\paragraph{Selective prediction and calibration.}
+Letting a classifier abstain when it is unsure is called \emph{selective prediction}; it is
+evaluated with risk--coverage curves~\cite{geifman2017}. Using a probability threshold requires the
+probabilities to be \emph{calibrated}: among answers given probability 0.8, about 80\% should be
+correct. We use Platt scaling~\cite{platt1999} and isotonic regression~\cite{zadrozny2002}, and
+measure calibration with the expected calibration error (ECE)~\cite{guo2017}.
+
+\paragraph{Self-correction.}
+Several text-to-SQL systems add a step in which the model revises its own query, for example
+DIN-SQL's self-correction module~\cite{dinsql}, or use execution feedback while
+decoding~\cite{egd}. Our repair agent follows this idea but is \emph{gated}: it only runs on
+questions the classifier does not trust, and its output is re-checked by the same classifier.
+
+% ================================================================ 3
+\section{Data}
+\label{sec:data}
+
+\subsection{The BIRD development set}
+
+We use the BIRD development split in its \textbf{cleaned 2025-11-06 release}: 1,534 questions over
+11 SQLite databases, with the database files from the 2024-06-27 release (they are unchanged).
+Each question comes with the fields in Table~\ref{tab:fields}.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{0.95\linewidth}{l X l}
+\toprule
+\textbf{Field} & \textbf{Example} & \textbf{How we use it} \\
+\midrule
+\fname{db_id}      & \texttt{superhero} & which database to query \\
+\fname{question}   & ``How many superheroes have blue eyes?'' & model input \\
+\fname{evidence}   & ``blue eyes refers to colour = 'Blue' and eye\_colour\_id = colour.id'' & model input (expert hint) \\
+\fname{SQL}        & \texttt{SELECT COUNT(T1.id) FROM superhero AS T1 \dots} & \textbf{labels only}, never seen by the system \\
+\fname{difficulty} & \texttt{simple} / \texttt{moderate} / \texttt{challenging} & \textbf{analysis only}, never a feature \\
+\bottomrule
+\end{tabularx}
+\caption{Fields of a BIRD question. The gold SQL is used only to create labels; the difficulty is
+used only to break down results, because a real user's question does not come with one.}
+\label{tab:fields}
+\end{table}
+
+\textbf{Why the cleaned release?} The cleaned release changed more than 400 reference queries, and about 250 of them now return a different answer. Using the older questions would have given us a wrong label for
+about 16\% of the examples.
+
+\textbf{Why not BIRD's training split?} Generating candidates for its 9,428 questions would take
+about 7 GPU-hours on a free Colab T4, beyond our compute budget. The development set is large enough
+for leave-one-database-out cross-validation (Section~\ref{sec:setup}), and it lets us compare with
+the published accuracy of the same model.
+
+\subsection{The 11 databases}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{r l r c}
+\toprule
+\textbf{Fold} & \textbf{Database} & \textbf{Questions} & \textbf{Simple / moderate / challenging} \\
+\midrule
+0  & california\_schools       &  89 & 36 / 23 / 30 \\
+1  & card\_games               & 191 & 125 / 53 / 13 \\
+2  & codebase\_community       & 186 & 151 / 30 / 5 \\
+3  & debit\_card\_specializing &  64 & 43 / 17 / 4 \\
+4  & european\_football\_2     & 129 & 65 / 50 / 14 \\
+5  & financial                 & 106 & 24 / 25 / 57 \\
+6  & formula\_1                & 174 & 117 / 43 / 14 \\
+7  & student\_club             & 158 & 101 / 48 / 9 \\
+8  & superhero                 & 129 & 81 / 33 / 15 \\
+9  & thrombosis\_prediction    & 163 & 50 / 85 / 28 \\
+10 & toxicology                & 145 & 67 / 36 / 42 \\
+\midrule
+   & \textbf{Total}            & \textbf{1,534} & \textbf{860 / 443 / 231} \\
+\bottomrule
+\end{tabular}
+\caption{The 11 databases. Each one is the test set of one cross-validation fold. They differ a
+lot in difficulty: \texttt{financial} is 54\% challenging questions, \texttt{codebase\_community}
+81\% simple.}
+\label{tab:folds}
+\end{table}
+
+\subsection{Labels: when is an answer correct?}
+\label{sec:labels}
+
+We follow BIRD's official rule, so that our accuracy can be compared with published numbers. Two
+results are equal if they contain the same \textbf{set of rows}: row order and duplicate rows are
+ignored and \texttt{1} equals \texttt{1.0}, but column order matters, extra columns make the answer
+wrong, and text must match exactly (Table~\ref{tab:equality}).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{l c}
+\toprule
+\textbf{Our answer, compared with the reference} \texttt{[(1,'a'), (2,'b')]} & \textbf{Correct?} \\
+\midrule
+\texttt{[(2,'b'), (1,'a')]} \quad different row order        & yes \\
+\texttt{[(1,'a'), (2,'b'), (1,'a')]} \quad duplicate row     & yes \\
+\texttt{[(1.0,'a'), (2.0,'b')]} \quad \texttt{1} vs.\ \texttt{1.0} & yes \\
+\texttt{[('a',1), ('b',2)]} \quad swapped columns            & no \\
+\texttt{[(1,'a',NULL), (2,'b',NULL)]} \quad extra column     & no \\
+\texttt{[(1,'A'), (2,'B')]} \quad different capitalisation   & no \\
+\bottomrule
+\end{tabular}
+\caption{BIRD's result-equality rule, which defines our labels.}
+\label{tab:equality}
+\end{table}
+
+The reference queries are run once and their results are stored as short fingerprints (hashes), so
+the slow ones (minutes each, depending on the laptop) never need to run again, and the reference answers stay out
+of the code that answers questions. A query that fails, times out or is cut off is labelled wrong.
+
+\begin{notebox}
+\textbf{Finding: some reference answers depended on the clock.} Re-running the reference queries
+showed that question 178 gave a different answer each time: it computes an age with
+\texttt{julianday('now')}. We found about 40 reference queries that use the current date or time, so their
+labels would silently change over time (for example on New Year's Day). We therefore \textbf{freeze
+the clock}: before any query runs, \texttt{'now'}, \texttt{CURRENT\_DATE} and similar expressions are
+replaced by the fixed moment 2026-12-04 12:00:00, for reference and generated queries alike. After
+this fix, every saved reference fingerprint is reproduced exactly.
+\end{notebox}
+
+\textbf{Class balance.} With our generator and majority-vote selection, 53.6\% of served answers are
+correct and 46.4\% are wrong. The classes are therefore close to balanced, which is good for
+training, but we still report PR-AUC alongside ROC-AUC.
+
+\textbf{Useful facts about the data.} No reference answer is empty, so an empty result from our
+model is a strong sign of a wrong answer. 55\% of reference answers are a single value, and 75\% of
+reference queries use a join.
+
+% ================================================================ 4
+\section{Methods}
+\label{sec:methods}
+
+\subsection{System overview}
+
+Figure~\ref{fig:pipeline} shows how SQLGate answers one question. The language model, the executor
+and the feature extractor are fixed components; the only learned component is the classifier.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[
+    node distance=7mm and 7mm,
+    box/.style={draw, rounded corners=2pt, align=center, font=\small,
+                minimum height=11mm, text width=27mm, fill=#1},
+    box/.default=white,
+    arr/.style={-{Stealth[length=2.2mm]}, thick},
+    lbl/.style={font=\scriptsize, align=center}]
+  % row 1
+  \node[box=black!6]  (q)   {Question + hint\\+ database schema};
+  \node[box=blue!10, right=of q]   (llm) {Qwen2.5-Coder-7B\\5 samples + 1 greedy};
+  \node[box=blue!10, right=of llm] (ex)  {Safe executor\\read-only, time limit};
+  \node[box=blue!10, right=of ex]  (sel) {Answer selection\\majority vote};
+  % row 2
+  \node[box=green!12, below=10mm of sel] (feat) {Feature extractor\\75 numbers};
+  \node[box=green!22, at={(ex |- feat)}]  (clf)  {\textbf{Classifier}\\$P(\text{correct})$};
+  \node[draw, diamond, aspect=2.2, fill=yellow!20, font=\small, inner sep=1.5pt,
+        at={(llm |- feat)}] (gate) {$P \ge t$\,?};
+  \node[box=black!6, at={(q |- feat)}, text width=22mm] (serve) {\textbf{Serve}\\the answer};
+  % row 3
+  \node[box=red!10, below=10mm of gate] (rep) {Repair agent\\same LLM, $\le 3$ rounds};
+  \node[box=black!6, at={(q |- rep)}, text width=22mm] (abs) {\textbf{Abstain}};
+  % arrows
+  \draw[arr] (q) -- (llm);
+  \draw[arr] (llm) -- (ex);
+  \draw[arr] (ex) -- (sel);
+  \draw[arr] (sel) -- (feat);
+  \draw[arr] (feat) -- (clf);
+  \draw[arr] (clf) -- (gate);
+  \draw[arr] (gate) -- node[lbl, above] {yes} (serve);
+  \draw[arr] (gate) -- node[lbl, right] {no} (rep);
+  \draw[arr, dashed] (rep.east) -| node[lbl, below, pos=0.25] {new 5 + 1 queries:\\run, featurise, re-check} (feat.south);
+  \draw[arr] (rep) -- node[lbl, above] {still unsure} (abs);
+\end{tikzpicture}
+\caption{How SQLGate answers a question. The classifier (green) is the machine-learning component.
+It is trained offline on BIRD, using labels made by running the reference queries; at answer time
+it never sees a reference answer.}
+\label{fig:pipeline}
+\end{figure}
+
+The system was built in steps, each with its own script. All experiment results in this report come
+from one canonical run with recorded inputs, versions and outputs (Appendix~\ref{app:repro}):
+
+\begin{enumerate}[label=\textbf{Step \arabic*.}, leftmargin=4.2em]
+  \item Load BIRD, build safe execution, compute reference results and the 11 folds.
+  \item Generate 5 sampled + 1 greedy query per question on a Colab GPU.
+  \item Execute every query, select the served answer, label it.
+  \item Extract 75 features per question.
+  \item Train and compare the classifiers.
+  \item Turn probabilities into serve / repair / abstain decisions.
+  \item Repair agent (extension, not evaluated); and classifier-based answer selection (extra experiment).
+  \item Feature ablation, uncertainty, protocol audit and the canonical run.
+\end{enumerate}
+
+\subsection{Candidate generation}
+
+We use \textbf{Qwen2.5-Coder-7B-Instruct} in its official 4-bit AWQ build~\cite{qwen25coder,awq},
+served with vLLM~\cite{vllm} on a free Google Colab \textbf{Tesla T4} (15\,GB). The full-precision
+model does not fit on this GPU; 4-bit quantisation costs only about 1--2 points of accuracy. The
+model is used as is, without any training.
+
+\textbf{The prompt} contains (i) a clean \texttt{CREATE TABLE} description of the database with
+three example values per column (so the model sees spellings such as \texttt{'Blue'} and date
+formats), (ii) the BIRD hint, and (iii) the question, and asks for one SQLite query in a code block
+(Appendix~\ref{app:prompt}). The schema comes first so that vLLM can reuse its computation across all
+questions on the same database. The reference SQL and the difficulty never appear in a prompt; a
+test checks this for every question.
+
+\textbf{Sampling.} For each question we generate \textbf{five sampled queries} (temperature 0.8,
+top-$p$ 0.95) and \textbf{one greedy query} (temperature 0, the model's single ``best guess''). The
+samples are what we vote on; the greedy query is the plain single-query baseline and a feature
+source. Sampling at temperature 0.8 makes the model explore: when it is sure, the five samples tend
+to agree; when it is unsure, they diverge. For every token we save the log-probability of the chosen
+token and the five most likely alternatives, which we use for the confidence features.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{l l}
+\toprule
+\textbf{Setting} & \textbf{Value} \\
+\midrule
+Model & Qwen2.5-Coder-7B-Instruct-AWQ (4-bit), frozen \\
+Inference & vLLM 0.34.0, float16, prefix caching, context length 6,144 tokens \\
+Hardware & Google Colab, NVIDIA Tesla T4 (15\,GB) \\
+Queries per question & 5 sampled (temperature 0.8, top-$p$ 0.95) + 1 greedy (temperature 0) \\
+Max.\ new tokens & 512 \\
+Saved per token & chosen token's log-probability, its rank, top-5 log-probabilities \\
+Seeds & sample $i$ of question $q$: $42 \cdot 10^5 + 10q + i$ (fully reproducible) \\
+Prompt length & median 2,286 tokens, longest 5,001 \\
+Run time & 55 minutes for all 1,534 questions (9,204 queries) \\
+\bottomrule
+\end{tabular}
+\caption{Generation settings.}
+\label{tab:gen-settings}
+\end{table}
+
+Free Colab sessions are cut off after a few hours of GPU use, and our first full run stopped at 384
+of 1,534 questions. The generator therefore saves every batch of 64 questions as its own file and
+skips finished questions on restart, so a run can be resumed, even from a teammate's account.
+
+\subsection{Safe execution}
+
+All 9,204 queries are executed on the databases, which must never be modified and must never hang
+the pipeline. Safety comes in three layers: the database file is opened \textbf{read-only}; an
+\textbf{authorizer} allows only reading operations (\texttt{SELECT}, reading columns, functions);
+and a \textbf{time limit} stops long queries (30\,s for generated queries, 300\,s for reference
+queries). The executor never crashes on bad SQL; it reports the error type instead
+(\texttt{no\_such\_column}, \texttt{syntax}, \texttt{timeout}, \dots), which itself becomes a feature.
+
+\subsection{Answer selection by majority vote}
+\label{sec:selection}
+
+The five sampled queries are grouped by their \emph{result}: two different queries that return the
+same rows count as the same answer. Only queries that ran vote. The answer of the largest group is
+served; ties go to the group containing the most confident query (highest mean token
+log-probability). The greedy query does not vote. If no sample runs (88 questions), nothing can be
+served and the question is labelled wrong. This is the rule SQLGate uses; Section~\ref{sec:per-candidate} tests a learned rule as an extra experiment.
+
+\subsection{Reliability features}
+\label{sec:features}
+
+Each question is described by \textbf{75 numbers in five groups} (Table~\ref{tab:feature-groups};
+the full list is in Appendix~\ref{app:features}). They summarise the whole question: the served
+answer, all five samples, the greedy query, and the question text. The classifier never sees the
+SQL text or the result rows directly; it sees signals \emph{about} them.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{l c X}
+\toprule
+\textbf{Group} & \textbf{\#} & \textbf{What it measures (examples)} \\
+\midrule
+Execution & 13 & How the 5 samples ran: success rate, schema errors, timeouts, empty results, run time.
+  The served answer: does it exist, is it empty, number of rows and columns, a single value, NULLs. \\
+Agreement & 11 & How much the samples agree: votes for the served answer (0--5), runner-up votes,
+  margin, number of distinct answers, vote entropy, tie; does the greedy query agree; number of
+  distinct SQL texts. \\
+Confidence & 14 & How sure the model was while writing: mean and minimum token log-probability of the
+  served query, share of tokens that were its top choice, margin between its first and second choice,
+  entropy of its top-5 choices, query length, cut-off flag; the same averaged over all 5 samples and
+  for the greedy query. \\
+SQL structure & 20 & How the served query is built (parsed with SQLGlot): tables, joins, subqueries,
+  aggregates, conditions, selected columns, literals, clause flags (\texttt{GROUP BY},
+  \texttt{ORDER BY}, \texttt{LIMIT}, \dots), and \textbf{integer division}, a classic SQLite bug
+  (\texttt{3/4 = 0}). \\
+Question--SQL fit & 17 & Does the SQL contain what the question asks for? ``How many'' but no
+  \texttt{COUNT}; ``per/each'' but no \texttt{GROUP BY}; ``highest'' but no \texttt{ORDER BY}/\texttt{MAX};
+  ``percentage'' but no division; values quoted in the hint missing from the SQL, or spelled with
+  different capitals. \\
+\bottomrule
+\end{tabularx}
+\caption{The five feature groups (75 features in total).}
+\label{tab:feature-groups}
+\end{table}
+
+\textbf{Design rules.}
+\begin{itemize}
+  \item \textbf{Only inference-time information.} Features are computed from the question, the hint,
+        the generated queries, their token probabilities and their execution results. The feature code
+        never reads labels, reference answers, gold SQL or difficulty; an automated test fails if it
+        does.
+  \item \textbf{Confidence on the SQL only.} Token probabilities are averaged over the SQL tokens,
+        not the surrounding code-block markers, which the model writes with near certainty.
+  \item \textbf{No missing values.} When no sample runs, the served-answer features are 0 and the
+        SQL features describe the most confident sample.
+\end{itemize}
+
+\textbf{Example.} For ``How many schools in Alameda have more than 500 students?'', if four samples
+return \texttt{42}, one fails, and the greedy query also returns \texttt{42}, the row contains,
+among others, \fname{agree_top} $=4$, \fname{exec_success_rate} $=0.8$, \fname{greedy_agrees} $=1$,
+\fname{served_single_value} $=1$, \fname{fit_asks_count} $=1$ and \fname{fit_count_missing} $=0$.
+
+\subsection{Classifiers and baselines}
+\label{sec:classifiers}
+
+We compare the five classifiers below, all from scikit-learn~\cite{sklearn}, each with a small
+hyperparameter grid (Table~\ref{tab:grids}).
+
+\begin{itemize}
+  \item \textbf{Gaussian Naive Bayes}: treats each feature as independent evidence and combines them.
+  \item \textbf{Logistic regression}: a weighted sum of the (standardised) features passed through a
+        sigmoid; simple and easy to interpret.
+  \item \textbf{Decision tree}: a flowchart of yes/no questions such as ``\fname{agree_top} $\ge 4$?''.
+  \item \textbf{Random forest}: 300 trees, each trained on a random part of the data, averaging their votes.
+  \item \textbf{Multi-layer perceptron (MLP)}: a small neural network with one or two hidden layers,
+        trained with early stopping.
+\end{itemize}
+
+\textbf{Baselines.} Every model must beat two ``threshold on one signal'' gates:
+\textbf{agreement alone} (\fname{agree_top}, the number of samples behind the served answer) and
+\textbf{log-probability alone} (\fname{conf_served_mean_lp}, the model's mean token log-probability
+on the served query). Each baseline is a logistic regression on that one feature, so it ranks
+questions exactly like the raw feature and is calibrated the same way as the real models.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{l l l}
+\toprule
+\textbf{Model} & \textbf{Preprocessing} & \textbf{Hyperparameter grid (chosen by inner CV)} \\
+\midrule
+Naive Bayes         & --           & variance smoothing $\in \{10^{-9}, 10^{-6}, 10^{-3}\}$ \\
+Logistic regression & standardise  & $C \in \{0.01, 0.1, 1, 10\}$ \\
+Decision tree       & --           & max depth $\in \{3, 5, 8\}$, min.\ leaf size $\in \{10, 30\}$ \\
+Random forest       & --           & 300 trees; max depth $\in \{\text{none}, 8\}$, min.\ leaf size $\in \{5, 20\}$ \\
+MLP                 & standardise  & hidden layers $\in \{(32), (64, 32)\}$, L2 $\alpha \in \{10^{-3}, 10^{-1}, 1\}$ \\
+\midrule
+Baselines           & one feature  & logistic regression on \fname{agree_top} or \fname{conf_served_mean_lp} \\
+\bottomrule
+\end{tabular}
+\caption{Classifiers and their hyperparameter grids. All other settings are scikit-learn defaults
+(random seed 42).}
+\label{tab:grids}
+\end{table}
+
+\subsection{Training protocol: nested leave-one-database-out}
+\label{sec:training}
+
+A classifier that is useful in practice must work on a \textbf{new database}, not just on new
+questions about databases it has already seen. We therefore split by database: with 11 databases we
+get 11 folds, and fold $k$ tests on database $k$ after training on the other ten. For each fold we do
+the following, using \textbf{only the ten training databases}:
+
+\begin{notebox}
+\begin{enumerate}[leftmargin=1.6em]
+  \item \textbf{Tune.} Choose hyperparameters by an \emph{inner} leave-one-database-out
+        cross-validation over the ten training databases, maximising ROC-AUC.
+  \item \textbf{Out-of-fold scores.} With those settings, score every training question with a model
+        that did not see its database (inner leave-one-database-out again).
+  \item \textbf{Calibrate.} Fit Platt scaling on these out-of-fold scores, so that a predicted 0.8
+        means about 80\% correct.
+  \item \textbf{Choose the threshold.} Pick the lowest probability $t$ such that, among training
+        questions with calibrated $P \ge t$, at most 10\% are wrong.
+  \item \textbf{Refit} the model on all ten training databases, then score the test database
+        \textbf{once}. Its labels are used only to compute the reported metrics.
+\end{enumerate}
+\end{notebox}
+
+Every question is therefore scored exactly once, by a model, a calibrator and a threshold that never
+saw its database. All experiments use the same 11 folds.
+
+\textbf{A detail on calibration.} Platt scaling is fitted on $\operatorname{asinh}$ of the model's
+log-odds rather than on its probabilities. Naive Bayes often outputs probabilities at or extremely close to 0 or 1; calibrating those directly lowered its ROC-AUC from 0.82 to 0.71. The $\operatorname{asinh}$ transform keeps the ranking and stops a few extremely
+confident mistakes from flattening the fit. We also tried isotonic regression; it slightly lowered
+ROC-AUC (through ties) and overshot the risk target, so Platt scaling is the default.
+
+\subsection{Decision gate}
+\label{sec:gate}
+
+The gate turns the calibrated probability into an action: \textbf{serve} if $P \ge t$, otherwise
+send the question to \textbf{repair}, and \textbf{abstain} if repair cannot make it trustworthy. The
+threshold $t$ is chosen per fold as in step 4 above, for a target risk (served error) of 10\%. With
+the setting \texttt{model: auto}, each fold also chooses \emph{which} classifier to use, by
+out-of-fold ROC-AUC on its training databases, so the model choice never looks at the test database.
+We also tested a more conservative threshold rule that requires the 10\% target to hold with 95\%
+confidence (a Clopper--Pearson upper bound).
+
+The final, deployable gate is fitted on all 11 databases: it is a \textbf{random forest} with a
+serving threshold of \textbf{0.848}.
+
+\subsection{Extra experiment: classifier-based answer selection}
+\label{sec:per-candidate}
+
+Majority vote is a fixed rule, and it is sometimes wrong when another sample was right: majority
+vote is correct on 53.6\% of questions, but at least one of the five samples is correct on 61.7\%
+(the \emph{oracle}). As an extra experiment (E6), separate from the main system, we also train the
+classifier at the level of \textbf{individual candidates}: one row per sampled query that ran (6,310 rows from 1,446 questions), with the same
+five feature groups describing that candidate, plus five columns describing where it stands among the
+samples (how many samples share its result, its share, its gap to the largest group, its group's
+rank, whether it is in the majority group). The candidate label is 1 if that candidate's result
+matches the reference.
+
+At answer time, every candidate gets a calibrated $P(\text{correct})$, the \textbf{highest-scoring
+candidate} is selected, and it is served if its $P$ clears the threshold. Training uses the same
+nested procedure, grouped by database so that all candidates of a question stay on the same side of
+every split; the threshold is chosen at the question level on the training databases. Majority vote plus the question-level gate remains the main design, and the reference E6 is
+compared with.
+
+\subsection{Bounded repair agent (extension, not evaluated)}
+\label{sec:repair}
+
+This section describes a design that is implemented but has not been run with the real model
+(Section~\ref{sec:res-repair}). Questions that the gate does not serve go to a repair agent, which gives the \textbf{same language
+model} a second, better-informed attempt. The repair works per question:
+
+\begin{enumerate}
+  \item \textbf{Summarise earlier attempts}: up to three distinct answers from the first pass, the
+        most-voted first, each with one SQL query, its vote count and its outcome (error message, no
+        rows, or the shape and first rows of the result).
+  \item \textbf{Run read-only checks} in a fixed order: the closest real names for a missing column or
+        table; where a quoted value actually occurs in the database and how it is spelled
+        (\texttt{'blue'} is stored as \texttt{'Blue'}); integer division; extra columns; NULLs;
+        disagreement between samples; and BIRD's descriptions of the columns the query uses.
+  \item \textbf{Build a repair prompt}: the original schema, hint and question, followed by the attempts
+        and the checks. The model is told to return an earlier query unchanged if it is already right.
+  \item \textbf{Generate 5 + 1 queries again}, exactly as in the first pass. The repaired answer
+        therefore has all 75 features, and the \textbf{same per-fold gate re-checks it}: serve if it
+        clears the threshold, otherwise another round (at most three) or abstain.
+\end{enumerate}
+
+We use a fixed tool order rather than letting the model call tools, because a 7B model is unreliable
+at tool calling and a fixed procedure is reproducible. The agent sees only inference-time information: a
+test fails if its code reads gold SQL, labels or difficulty, and building all 1,534 prompts with the gold SQL
+replaced by junk gives exactly the same prompts. Re-sampling around the repair
+solves a practical problem: a single repaired query would have no agreement features, so the gate
+could not score it.
+
+% ================================================================ 5
+\section{Experimental Setup}
+\label{sec:setup}
+
+\subsection{Evaluation protocol}
+
+All scores are \textbf{out-of-database}: each of the 1,534 questions is scored by the fold that held
+its database out (Section~\ref{sec:training}). We report \emph{pooled} metrics over all 1,534
+predictions, and the \emph{spread} across the 11 databases. No model, hyperparameter, calibration or threshold choice uses a test database, and no feature was
+selected using results. The features were, however, designed by people who had looked at questions from all 11
+databases (Section~\ref{sec:limits}). A 100-question pilot was used only to check
+the generation settings.
+
+\subsection{Metrics}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{l X c}
+\toprule
+\textbf{Metric} & \textbf{In plain words} & \textbf{Better} \\
+\midrule
+ROC-AUC & Probability that a randomly chosen correct answer gets a higher score than a randomly chosen
+          wrong one. 0.5 = coin flip, 1.0 = perfect ranking. & higher \\
+PR-AUC  & Area under the precision--recall curve, with ``correct'' as the positive class. & higher \\
+Brier score & Mean squared difference between the predicted probability and the 0/1 label. & lower \\
+ECE     & Expected calibration error: average gap between predicted probability and observed accuracy,
+          over 10 probability bins. & lower \\
+Coverage & Share of questions that are served (answered). & higher \\
+Served error (risk) & Share of served answers that are wrong. & lower \\
+AURC    & Area under the risk--coverage curve: average served error over all thresholds. For our data,
+          a perfect ranking gives 0.130 and a random one about 0.464. & lower \\
+\bottomrule
+\end{tabularx}
+\caption{Metrics. ROC-AUC, PR-AUC and AURC measure ranking; Brier and ECE measure calibration;
+coverage and served error describe the gate at its chosen threshold.}
+\label{tab:metrics}
+\end{table}
+
+\textbf{Uncertainty.} Questions about the same database are not independent, so resampling questions
+gives intervals that are too narrow. Unless noted otherwise, our 95\% intervals resample \textbf{whole
+databases} (2,000 bootstrap samples). With only 11 databases these intervals are approximate, so we also
+report in how many databases an effect has the same sign.
+
+\subsection{Experiments}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{c l X l}
+\toprule
+& \textbf{Experiment} & \textbf{Question} & \textbf{Section} \\
+\midrule
+E1 & Classifier comparison & Do the classifiers beat the single-signal baselines? Which is best? & \ref{sec:res-e1} \\
+E2 & Feature-group ablation & Which feature groups matter? & \ref{sec:res-e2} \\
+E3 & Unseen databases & How much do scores vary from one new database to another? & \ref{sec:res-e3} \\
+E4 & Risk--coverage & How many questions do we answer with a 10\% error target, and is the target met? & \ref{sec:res-gate} \\
+E5 & Selective repair & \emph{Not run.} Does gated repair answer more questions without more errors? & \ref{sec:res-repair} \\
+E6 & Answer selection & \emph{Extra experiment.} Can the classifier pick a better answer than majority vote? & \ref{sec:res-e6} \\
+\bottomrule
+\end{tabularx}
+\caption{Experiments.}
+\label{tab:experiments}
+\end{table}
+
+\subsection{Compute}
+
+Generation ran on a free Google Colab Tesla T4 (55 minutes for the full run). Everything else
+(execution, features, training, evaluation) runs on a laptop: executing all queries takes about 7
+minutes with 6 parallel workers, extracting features about 5 seconds, and training all seven models with nested cross-validation between one and six minutes
+depending on the laptop. The complete canonical run (E1--E4, E6 and the audit) took 40 minutes. The codebase
+has 122 automated tests.
+
+% ================================================================ 6
+\section{Results and Analysis}
+
+\subsection{How good is the generator?}
+\label{sec:res-gen}
+
+Before judging the classifier, we look at what it has to work with (Table~\ref{tab:gen-acc}).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{l c c c c}
+\toprule
+& \textbf{All} & \textbf{Simple} & \textbf{Moderate} & \textbf{Challenging} \\
+& (1,534) & (860) & (443) & (231) \\
+\midrule
+Greedy query (temperature 0)           & 50.8\% & 63.6\% & 40.0\% & 24.2\% \\
+Majority vote of 5 samples (served)    & 53.6\% & 65.3\% & 44.7\% & 26.8\% \\
+Oracle: at least one of 5 correct      & 61.7\% & 74.3\% & 52.6\% & 32.0\% \\
+\bottomrule
+\end{tabular}
+\caption{Execution accuracy of the frozen generator. Our greedy accuracy (50.8\%) is close to the
+published 49.2\% for this model, which suggests the pipeline is set up correctly.}
+\label{tab:gen-acc}
+\end{table}
+
+Accuracy varies strongly by database: majority vote is right on 14.2\% of \texttt{financial}
+questions (54\% of them challenging), 28.1\% of \texttt{california\_schools}, and 85.3\% of
+\texttt{superhero}. Of the 9,204 queries, 17.4\% failed to run, mostly because of a wrong column name
+(1,243 of 1,599 failures), followed by ambiguous columns (129), syntax errors (86), unknown functions
+(81), unknown tables (33) and timeouts (16).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    ybar, bar width=17pt, width=0.78\linewidth, height=5.6cm,
+    ymin=0, ymax=100, ylabel={Served answer correct (\%)},
+    xlabel={Number of the 5 samples that agree with the served answer},
+    xtick={1,2,3,4,5,6}, xticklabels={5/5,4/5,3/5,2/5,1/5,0/5},
+    nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}},
+    nodes near coords style={font=\scriptsize},
+    ymajorgrids, grid style={black!12}, axis lines*=left, enlarge x limits=0.1,
+    tick label style={font=\small}, label style={font=\small}]
+  \addplot[fill=barA, draw=barA!70!black] coordinates
+    {(1,79.5) (2,58.6) (3,37.4) (4,27.5) (5,16.3) (6,0)};
+\end{axis}
+\end{tikzpicture}
+\caption{Accuracy of the served answer by sample agreement. Number of questions per group:
+667, 232, 227, 167, 153 and 88 (``0/5'' means no sample ran). Agreement is a strong signal, but
+\textbf{even unanimous answers are wrong 20.5\% of the time}.}
+\label{fig:agreement}
+\end{figure}
+
+\textbf{Observations.}
+\begin{itemize}
+  \item \takeaway{Agreement carries a strong but incomplete signal.} Accuracy falls steadily from
+        79.5\% (5/5) to 0\%, but one unanimous answer in five is still wrong: the model makes the same
+        mistake five times. Catching those requires the other feature groups.
+  \item \takeaway{Empty answers are always wrong.} All 95 questions whose served answer was empty are
+        wrong, consistent with no reference answer being empty.
+  \item \takeaway{Majority vote leaves 8.1 points on the table.} The right answer is among the samples
+        on 61.7\% of questions, but majority vote finds it on only 53.6\%. Section~\ref{sec:res-e6}
+        uses the classifier to close part of this gap.
+  \item \takeaway{Wrong but unanimous answers are genuinely wrong.} A manual spot check of unanimous
+        wrong answers found no labelling bug. Typical causes: the right numbers in the wrong shape
+        (extra columns, one row per group instead of one row), integer division
+        (\texttt{COUNT(x) / 12} gives \texttt{1} instead of \texttt{1.42}), sorting without excluding
+        NULLs, and a wrong filter value.
+\end{itemize}
+
+\subsection{E1: Classifier comparison}
+\label{sec:res-e1}
+
+Table~\ref{tab:e1} compares the five classifiers with the two baselines on all 1,534
+out-of-database predictions. Coverage and served error describe serving every question with
+$P \ge$ the threshold chosen on the training databases (target 10\%).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{l c c c c c c c}
+\toprule
+\textbf{Model} & \textbf{ROC-AUC}$\uparrow$ & \textbf{PR-AUC}$\uparrow$ & \textbf{Brier}$\downarrow$ &
+\textbf{ECE}$\downarrow$ & \textbf{AURC}$\downarrow$ & \textbf{Coverage}$\uparrow$ & \textbf{Served err.} \\
+\midrule
+Baseline: agreement        & 0.772 & 0.734 & 0.181 & \textbf{0.022} & 0.300 & 0.0\%  & -- \\
+Baseline: mean log-prob    & 0.692 & 0.707 & 0.221 & 0.023 & 0.320 & 1.7\%  & 15.4\% \\
+\midrule
+Naive Bayes                & 0.821 & 0.809 & 0.178 & 0.089 & 0.246 & 7.5\%  & 10.4\% \\
+Logistic regression        & 0.875 & 0.870 & 0.142 & 0.030 & 0.207 & 28.8\% & 9.5\% \\
+Decision tree              & 0.810 & 0.799 & 0.182 & 0.068 & 0.251 & 7.2\%  & 10.8\% \\
+\textbf{Random forest}     & \textbf{0.882} & \textbf{0.883} & \textbf{0.139} & 0.034 & \textbf{0.199} & \textbf{31.2\%} & 10.5\% \\
+MLP                        & 0.867 & 0.862 & 0.149 & 0.040 & 0.212 & 26.1\% & 9.3\% \\
+\bottomrule
+\end{tabular}
+\caption{E1: pooled out-of-database results (Platt calibration, target risk 10\%). Best value per column in bold, except served error, which only means something together with coverage.
+For AURC, a perfect ranking would score 0.130 and a random one about 0.464.}
+\label{tab:e1}
+\end{table}
+
+\textbf{Observations.}
+\begin{itemize}
+  \item \takeaway{Every classifier beats both baselines.} Each of the five classifiers has a higher ROC-AUC than each baseline on \textbf{all 11} unseen
+databases. The best gain over agreement alone is $+0.110$ ROC-AUC for random forest, 95\% interval
+$[+0.087, +0.137]$.
+  \item \takeaway{Random forest and logistic regression are tied.} The difference is $+0.007$ ROC-AUC with a 95\% interval of $[-0.001, +0.014]$, and random forest is
+ahead on only 6 of 11 databases. Random forest serves slightly more (31.2\% against 28.8\%) at a slightly
+higher error (10.5\% against 9.5\%); these differences are within what we see between runs
+(Section~\ref{sec:runs}).
+  \item \takeaway{Neither baseline can be used as a gate at 10\% error.} Agreement alone serves
+        nothing: even 5/5 agreement is right only 79.5\% of the time. Log-probability alone serves
+        1.7\% of questions and misses the target. Random forest, logistic regression and the MLP serve
+26--31\% of questions at about 10\% error; serving everything gives 46.4\% error.
+  \item \takeaway{Single trees and Naive Bayes are clearly weaker}, both in ranking and in
+        calibration (ECE 0.07--0.09). A single tree is unstable when the test database differs from
+        the training ones, and Naive Bayes' independence assumption is badly violated: many of our
+        features measure the same thing in slightly different ways (e.g.\ \fname{agree_top} and
+        \fname{agree_share}).
+  \item \takeaway{The baselines are well calibrated but rank poorly.} Their low ECE shows that
+        calibration alone is not enough; a useful gate also needs to rank right answers above wrong
+        ones.
+\end{itemize}
+
+\subsection{E3: Performance on unseen databases}
+\label{sec:res-e3}
+
+Pooled numbers hide how much a new database can differ from the training ones.
+
+\begin{itemize}
+  \item \takeaway{Ranking transfers well.} Random forest and logistic regression beat both baselines
+        on every one of the 11 held-out databases. The standard deviation of ROC-AUC across databases
+        is 0.039 for logistic regression and 0.045 for random forest.
+  \item \takeaway{Calibration transfers less well.} The pooled ECE is about 0.03, but the average ECE
+        within a single database is about 0.09. Accuracy per database ranges from 14\% to 85\%, and a
+        model trained on the other ten databases cannot know a new database's base rate.
+  \item \takeaway{So the 10\% target holds on average, not per database.} At the threshold chosen in training, the random forest's served error on individual databases ranges
+from 0\% (\texttt{financial}, 3 answers served) to 29\% (\texttt{california\_schools}, 7 answers served) and
+21\% (\texttt{toxicology}, 39 served). Table~\ref{tab:per-db} gives every database.
+\end{itemize}
+
+\subsection{E4: Risk--coverage and the decision gate}
+\label{sec:res-gate}
+
+Table~\ref{tab:gate} shows the full gate (Section~\ref{sec:gate}), where each fold also chooses its
+classifier on its training databases (random forest won 10 folds, logistic regression 1).
+Figure~\ref{fig:risk-coverage} places these operating points against agreement alone.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{l c c c c}
+\toprule
+\textbf{Gate} & \textbf{Target risk} & \textbf{Coverage} & \textbf{Served error} & \textbf{Databases over target} \\
+\midrule
+Serve everything                       & --  & 100\%  & 46.4\% & -- \\
+\textbf{SQLGate, empirical threshold}  & 10\% & \textbf{31.0\%} & \textbf{10.5\%} & 5 / 11 (worst 28.6\%) \\
+SQLGate, 95\% upper-bound threshold    & 10\% & 16.9\% & 8.9\% & 4 / 11 (worst 27.3\%) \\
+SQLGate, empirical threshold           & 5\%  & 6.6\%  & 4.0\%  & 1 / 11 (worst 18.2\%) \\
+SQLGate, empirical threshold           & 15\% & 45.8\% & 15.1\% & 6 / 11 (worst 24.4\%) \\
+SQLGate, empirical threshold           & 20\% & 55.8\% & 20.1\% & 8 / 11 (worst 38.5\%) \\
+\midrule
+Agreement alone                        & 10\% & 0\%    & --     & \\
+Agreement alone                        & 20\% & 18.8\% & 27.8\% & 5 / 5 (worst 33.3\%) \\
+Mean log-probability alone             & 10\% & 1.7\%  & 15.4\% & 1 / 6 (worst 26.7\%) \\
+\bottomrule
+\end{tabular}
+\caption{E4: the decision gate on unseen databases. Thresholds are chosen on the training databases of each fold. ``Databases over target'' counts
+databases where anything is served.}
+\label{tab:gate}
+\end{table}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{l r r r r r}
+\toprule
+\textbf{Test database} & \textbf{Questions} & \textbf{Served} & \textbf{Wrong} & \textbf{Coverage} & \textbf{Served error} \\
+\midrule
+california\_schools       &  89 &  7 &  2 &  7.9\% & \textbf{28.6\%} \\
+card\_games               & 191 & 71 &  9 & 37.2\% & \textbf{12.7\%} \\
+codebase\_community       & 186 & 75 & 10 & 40.3\% & \textbf{13.3\%} \\
+debit\_card\_specializing &  64 & 20 &  2 & 31.2\% & 10.0\% \\
+european\_football\_2     & 129 & 39 &  2 & 30.2\% & 5.1\% \\
+financial                 & 106 &  3 &  0 &  2.8\% & 0.0\% \\
+formula\_1                & 174 & 47 &  3 & 27.0\% & 6.4\% \\
+student\_club             & 158 & 72 &  5 & 45.6\% & 6.9\% \\
+superhero                 & 129 & 80 &  5 & 62.0\% & 6.2\% \\
+thrombosis\_prediction    & 163 & 22 &  4 & 13.5\% & \textbf{18.2\%} \\
+toxicology                & 145 & 39 &  8 & 26.9\% & \textbf{20.5\%} \\
+\midrule
+\textbf{All}              & \textbf{1,534} & \textbf{475} & \textbf{50} & \textbf{31.0\%} & \textbf{10.5\%} \\
+\bottomrule
+\end{tabular}
+\caption{E4 per database: the main gate at the 10\% target. Served errors above the target are in bold
+(5 of 11 databases).}
+\label{tab:per-db}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=0.74\linewidth, height=6.4cm,
+    xmin=0, xmax=102, ymin=0, ymax=50,
+    xlabel={Coverage: questions served (\%)}, ylabel={Served error (\%)},
+    ymajorgrids, xmajorgrids, grid style={black!12}, axis lines*=left,
+    legend style={font=\scriptsize, at={(0.02,0.98)}, anchor=north west, draw=black!30},
+    tick label style={font=\small}, label style={font=\small}]
+  \addplot[barA, very thick, mark=*, mark size=2.2pt] coordinates
+    {(6.6,4.0) (31.0,10.5) (45.8,15.1) (55.8,20.1) (100,46.4)};
+  \addlegendentry{SQLGate (targets 5, 10, 15, 20\%; serve all)}
+  \addplot[barB, thick, dashed, mark=square*, mark size=2pt] coordinates
+    {(43.5,20.5) (58.6,25.9) (73.4,33.3) (84.3,38.4) (94.3,43.2) (100,46.4)};
+  \addlegendentry{Agreement alone (serve if $\ge k$ of 5 agree)}
+  \addplot[black!60, thin, densely dotted, domain=0:102] {10};
+  \addlegendentry{10\% error target}
+  \node[font=\scriptsize, anchor=south west, barA!80!black] at (axis cs:31.5,10.5) {31.0\% at 10.5\%};
+  \node[font=\scriptsize, anchor=north, barB!80!black] at (axis cs:43.5,19.5) {$k=5$};
+\end{axis}
+\end{tikzpicture}
+\caption{Risk--coverage. Each point is a way of choosing which questions to answer. Lower and further
+right is better. Agreement alone cannot get below 20.5\% error even when it serves only unanimous
+answers; SQLGate serves 31.0\% of questions at 10.5\% error. (The agreement curve is computed directly
+from the agreement levels in Figure~\ref{fig:agreement}.)}
+\label{fig:risk-coverage}
+\end{figure}
+
+\textbf{Observations.}
+\begin{itemize}
+  \item \takeaway{The pooled error is close to the target, but not below it.} At the 10\% target, the
+gate answers 475 of 1,534 questions (31.0\%), of which 50 are wrong (10.5\%). The 95\% intervals are wide:
+22--40\% for coverage and 7.6--13.8\% for served error. Neither single-signal baseline can serve a
+        useful share at this error level.
+  \item \takeaway{The threshold is stable, the error is not.} The chosen threshold varies little across folds (0.82--0.85), but the served error per database ranges
+from 0\% to 29\% and is above the target on \textbf{5 of 11} databases (Table~\ref{tab:per-db}). Part of this
+is small numbers: \texttt{california\_schools} serves only 7 answers, 2 of them wrong.
+  \item \takeaway{A more conservative threshold does not fix it.} The 95\% upper-bound rule nearly halves coverage (31.0\% $\to$ 16.9\%). It brings the pooled error to 8.9\% but still misses the
+target on 4 databases, because its
+        guarantee assumes the new database looks like the training ones.
+  \item \takeaway{The target is a dial.} Relaxing it to 20\% serves 55.8\% of questions; tightening it to 5\% serves 6.6\%. An organisation can choose the trade-off that fits its use.
+\end{itemize}
+
+\subsection{How much do the results move between runs?}
+\label{sec:runs}
+
+Query run times are features, and they differ every time the queries are executed. To see how much this
+matters, we executed all 9,204 queries again on the same laptop and reran the gate. Every label was identical;
+only run times and one timed-out query changed. Coverage went from 31.0\% to 28.9\% and served error from
+10.5\% to 8.4\%. Differences of about two points between runs are therefore noise. An earlier run, on another
+team member's execution results, gave 30.8\% coverage at 9.7\% error, which is within this spread. We report
+the run on our shared data release because its inputs are published, not because of its result.
+
+\subsection{E2: Which features matter?}
+\label{sec:res-e2}
+
+\begin{notebox}
+The feature-group ablation (E2) is run by \texttt{scripts/08\_run\_experiments.py}: logistic regression
+with the same nested leave-one-database-out protocol, once with each group removed and once with only
+that group. All of it is descriptive: none of these results were used to choose features, and all 75 stay in
+the gate.
+\end{notebox}
+
+\textbf{Single features.} Measured alone, the strongest features are the agreement margin
+(\fname{agree_margin}, ROC-AUC 0.795), the votes for the served answer (\fname{agree_top}, 0.793), the
+model's mean token log-probability on the served query (0.704) and on the greedy query (0.685), and
+whether the greedy query agrees with the majority (0.680). Some features point the other way (``more
+of it, more likely wrong''): the model's entropy while writing the served query (0.287 as a positive score), the number of distinct SQL texts among the
+samples (0.298), and the query length in tokens (0.304).
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{l c c c c c}
+\toprule
+\textbf{Group} & \textbf{\#} & \textbf{Alone} & \textbf{Without it} & \textbf{Change [95\% interval]} & \textbf{Databases that drop} \\
+\midrule
+Execution         & 13 & 0.778 & 0.830 & $-0.045$ $[-0.064, -0.031]$ & 11 / 11 \\
+Agreement         & 11 & 0.792 & 0.853 & $-0.022$ $[-0.031, -0.012]$ & 9 / 11 \\
+Confidence        & 14 & 0.780 & 0.869 & $-0.005$ $[-0.017, +0.005]$ & 6 / 11 \\
+SQL structure     & 20 & 0.713 & 0.870 & $-0.005$ $[-0.010, -0.000]$ & 9 / 11 \\
+Question--SQL fit & 17 & 0.667 & 0.881 & $+0.006$ $[+0.001, +0.012]$ & 2 / 11 \\
+\bottomrule
+\end{tabular}
+\caption{E2: ROC-AUC of logistic regression with only one feature group, and without it. With all 75
+features it is 0.875. Intervals resample whole databases.}
+\label{tab:ablation}
+\end{table}
+
+\textbf{Feature groups} (Table~\ref{tab:ablation}). Two groups clearly matter: removing the
+\textbf{execution} group costs 0.045 ROC-AUC and the \textbf{agreement} group 0.022. The other three effects
+are too small to support a claim. For \textbf{confidence} the interval includes zero and the score drops on
+only 6 of 11 databases. For \textbf{SQL structure} it only just excludes zero. Without the
+\textbf{question--SQL fit} group the score is slightly \emph{higher}, probably because its keyword rules
+overlap with the structure features. We compare five groups on only 11 databases, so effects of about 0.005
+should be read as ``no clear effect''. A small change also does not mean that a group carries no signal:
+confidence alone reaches 0.780, but the other groups already cover most of what it knows.
+
+\textbf{What the model leans on: the shape of the result.} Served answers with a single column are
+correct 66\% of the time; with four or more columns, only 5\%. Of the 624 wrong served answers, 176
+have a different number of columns from the reference, and 114 of them have \emph{extra} columns
+(for example, the model returns a name together with the requested count). BIRD's strict rule counts
+these as wrong. So part of what the gate learns is to predict the \emph{strictness of the metric},
+not only whether the SQL logic is wrong (see Section~\ref{sec:limits}).
+
+\textbf{Targeted features work.} The integer-division flag fires on 41 questions, and only 4.9\% of
+those are correct.
+
+\subsection{E6 (extra experiment): Can the classifier choose a better answer?}
+\label{sec:res-e6}
+
+This experiment is separate from the main system, which serves the majority answer. Here the classifier
+scores every candidate and the best one is served
+(Section~\ref{sec:per-candidate}).
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    xbar, bar width=11pt, width=0.72\linewidth, height=5.2cm,
+    xmin=40, xmax=66, xlabel={Accuracy on unseen databases (\%)},
+    ytick={1,2,3,4,5}, y dir=reverse,
+    yticklabels={{Greedy query}, {Majority vote}, {Classifier picks (RF)},
+                 {Classifier picks (LR)}, {Oracle (any of 5 correct)}},
+    point meta=x,
+    nodes near coords={\pgfmathprintnumber[fixed,precision=1]{\pgfplotspointmeta}\%},
+    nodes near coords style={font=\scriptsize},
+    xmajorgrids, grid style={black!12}, axis lines*=left, enlarge y limits=0.15,
+    tick label style={font=\small}, label style={font=\small}]
+  \addplot[fill=barC, draw=barC!70!black] coordinates
+    {(50.8,1) (53.6,2) (56.1,3) (56.8,4) (61.7,5)};
+\end{axis}
+\end{tikzpicture}
+\caption{E6: accuracy when every question is answered, by how the answer is chosen. The oracle is an
+upper bound for any rule that chooses among the five samples.}
+\label{fig:selection}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabular}{l c c c}
+\toprule
+\textbf{Gate with a 10\% error target} & \textbf{Coverage} & \textbf{Served error} & \textbf{Databases over target} \\
+\midrule
+Majority vote + gate, logistic regression  & 28.8\% & 9.5\% & 4 / 11 \\
+Majority vote + gate, random forest        & 31.2\% & 10.5\% & 5 / 11 \\
+Classifier picks + gate, logistic regression & 27.7\% & 10.4\% & 4 / 11 \\
+Classifier picks + gate, random forest     & 32.0\% & 9.6\% & 5 / 11 \\
+\bottomrule
+\end{tabular}
+\caption{E6: gating after each selection rule, with a fixed classifier in every fold. The main gate in
+Table~\ref{tab:gate} chooses its classifier per fold.}
+\label{tab:e6}
+\end{table}
+
+\textbf{Observations.}
+\begin{itemize}
+  \item \takeaway{The classifier picks slightly better answers than majority vote.} Accuracy rises from
+53.6\% to 56.8\% with logistic regression ($+3.2$ points, 95\% interval $[+1.9, +4.3]$, better on 10 of 11
+databases) and to 56.1\% with random forest ($+2.5$ points, $[+1.8, +3.2]$, better on all 11). The oracle is
+8.1 points above majority vote. Logistic regression picks a different answer on 154 questions (59 wrong to
+right, 10 right to wrong), random forest on 127 (50 and 12). We report both classifiers: choosing one by these
+scores would be choosing on the test databases.
+  \item \takeaway{Gating is about the same either way.} The change in coverage is $+0.8$ points with random forest (95\% interval $[-2.3, +3.8]$) and $-1.1$
+with logistic regression ($[-2.8, +0.7]$), so neither is a clear difference. This is why majority vote plus
+the gate stays the main design.
+  \item Candidate-level ROC-AUC is 0.863 (logistic regression) and 0.872 (random forest).
+\end{itemize}
+
+\subsection{Checks against leakage}
+\label{sec:leakage}
+
+Because the results look good, we tested for leakage, following the rule ``when a result looks too
+good, suspect leakage first''.
+
+\begin{itemize}
+  \item \textbf{Shuffled labels.} Trained on randomly shuffled labels, logistic regression scores a ROC-AUC of 0.46--0.52 over five
+shuffles, i.e.\ chance level.
+  \item \textbf{No suspicious single feature.} No single feature reaches a ROC-AUC above 0.95 on its
+        own; the strongest is 0.795.
+  \item \textbf{Not just empty answers.} On the 1,351 questions with a non-empty served answer, logistic
+        regression still scores 0.84 (agreement alone: 0.76).
+  \item \textbf{Not just agreement.} Among the questions where all five samples agree, where
+        agreement alone cannot tell answers apart, the classifier still separates right from wrong with a ROC-AUC of 0.76.
+  \item \textbf{Test labels cannot reach the gate.} Flipping every label of a test database changes none of
+        its predictions, hyperparameters, calibration or threshold, for all 11 folds, at question level and
+        at candidate level.
+  \item \textbf{Gold SQL cannot reach the inputs.} Rebuilding both feature tables and all repair prompts with
+        the gold SQL and difficulty replaced by junk gives exactly the same tables and prompts.
+  \item \textbf{Candidates stay together (E6).} No question has candidates on both sides of any of the 11 outer
+        or 110 inner splits.
+  \item \textbf{Code checks.} Automated tests fail if any feature or agent module imports the labeller
+        or reads the gold SQL or difficulty, and if any test database reaches tuning, calibration or
+        threshold selection.
+\end{itemize}
+
+\subsection{E5: Selective repair (not evaluated)}
+\label{sec:res-repair}
+
+\textbf{We have no repair results.} Generating the repaired queries needs a GPU run that was not done, so
+this section only describes the input to that experiment. Nothing here shows that repair improves SQLGate. At
+the 10\% target, the main gate holds back 1,059 questions (69\%). Table~\ref{tab:repair} shows what these
+questions look like, and what that would mean for repair.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{l r r X}
+\toprule
+\textbf{Questions sent to repair} & \textbf{n} & \textbf{Share} & \textbf{What it means for repair} \\
+\midrule
+Already correct, but not trusted enough & 397 & 37\% & repair must not break these; it needs a strict acceptance rule \\
+Wrong, but another sample was right     & 123 & 12\% & fixable by choosing a different sample \\
+Wrong, and no sample was right          & 539 & 51\% & needs genuinely new SQL \\
+\bottomrule
+\end{tabularx}
+\caption{The 1,059 questions the gate does not serve at the 10\% target. The split uses the labels, for
+analysis only; the repair agent never sees it.}
+\label{tab:repair}
+\end{table}
+
+The repair prompts for all 1,059 questions have been prepared (median 2,535 tokens). Eight had to be shortened,
+and one is still 5 tokens over the model's limit. The checks most often added were column descriptions (1,004
+prompts), missing names with suggested alternatives (578), sample disagreement (513), several returned columns
+(452), NULLs (121), a value not found in the database (84), ambiguous columns (62), integer division (39) and a
+value spelled with different capitals (12).
+
+\begin{notebox}
+\textbf{Status.} The repair agent is implemented and tested end to end with a stand-in model on a
+laptop (prepare $\to$ generate $\to$ execute $\to$ featurise $\to$ re-check, including a second
+round). It has not been run with the real model. The planned protocol is fixed in advance: one round on the 1,059
+questions, re-checked by the same per-fold gate and thresholds, comparing never repair, agreement filter, gate
+only, gate + repair, and always repair, and reporting coverage, served error, wrong $\to$ right and right
+$\to$ wrong changes, the error among accepted repairs, and GPU time per question.
+\end{notebox}
+
+% ================================================================ 7
+\section{Discussion}
+
+\paragraph{The main result.} A small classifier over cheap, inference-time features turns a model that
+is right about half of the time into a system that is right about nine times out of ten on the 31\% of
+questions it chooses to answer, and that says so when it is unsure. This is an average over databases it has
+never seen, with every threshold chosen on other databases; on a single new database the error can be clearly
+higher.
+
+\paragraph{Why agreement is not enough.} Sample agreement is the strongest single signal, but it
+cannot detect a \emph{consistent} mistake: when the model misunderstands a question, it often
+misunderstands it the same way five times. The other feature groups catch many of these cases, for
+example through the result's shape, integer division, or the model's uncertainty at a particular
+token. Among unanimous answers, the classifier still reaches a ROC-AUC of 0.76.
+
+\paragraph{Which model would we deploy?} Random forest and logistic regression are statistically tied. We would deploy the \textbf{random
+forest} because the gate's own rule, which looks only at training databases, selects it in 10 of 11 folds, not
+because it looks better on the test databases. Logistic regression is a strong alternative when
+interpretability matters, since its weights show directly which signals it relies on. The more flexible MLP did not help: with
+about 1,400 training questions per fold, a small, well-regularised model is enough. This matches a
+lesson from our coursework: more model complexity does not automatically mean better generalisation.
+
+\paragraph{Calibration under database shift.} The weakest point is the per-database guarantee. A
+probability of 0.85 means ``about 85\% correct on databases like the training ones''. A new database
+can simply be harder (accuracy ranges from 14\% to 85\% across ours), and no threshold chosen on other
+databases can know that in advance. A deployment would need a small amount of labelled data from the
+new database to re-calibrate, or a more conservative target.
+
+\paragraph{What the gate is really predicting.} Part of what the gate learns is the strictness of
+BIRD's metric: an answer with an extra column counts as wrong even when the user would be happy with
+it. This is legitimate for matching the benchmark, but it means some ``abstentions'' would have been
+acceptable answers for a human.
+
+% ================================================================ 8
+\section{Limitations}
+\label{sec:limits}
+
+\begin{itemize}
+  \item \textbf{One model, one benchmark.} All results use one generator (Qwen2.5-Coder-7B) and the 11
+        BIRD development databases. Other models or other kinds of databases may behave differently.
+  \item \textbf{Noisy labels.} Audits have found substantial errors in BIRD's reference
+        queries~\cite{jin2026}. The cleaned release removes many of them, but some of our labels are
+        surely still wrong. We have not measured the remaining noise rate: the planned manual audit of about 100 ``failures'' was
+not done.
+  \item \textbf{A strict metric.} Exact result matching counts extra columns and different rounding as
+        wrong (Section~\ref{sec:res-e2}).
+  \item \textbf{No per-database guarantee.} The 10\% figure is a target, not a guarantee. The pooled served error is 10.5\%, and it is above 10\% on
+5 of 11 databases (Table~\ref{tab:per-db}).
+  \item \textbf{Features designed on the same benchmark.} No feature was selected by its score, but the authors
+        looked at questions and errors from all 11 databases while designing them, so performance on a truly new
+        domain may be lower.
+  \item \textbf{Only 11 databases.} Intervals that respect database grouping are wide, and small effects
+        cannot be resolved.
+  \item \textbf{Run-to-run variation.} Query run times are features, and a query near the 30-second limit can
+        time out on one machine and not on another. Executing the same queries again moves coverage and served
+        error by about two points (Section~\ref{sec:runs}). All results here use the team's shared data release
+        (\texttt{exec-full\_v2}).
+  \item \textbf{Compute.} Free GPU time limited us to the development set and to one generation
+        setting (no prompt or temperature search).
+  \item \textbf{Repair not evaluated.} The repair agent's effect (E5) has not been measured, so we do not
+        know whether it helps or harms.
+\end{itemize}
+
+% ================================================================ 9
+\section{Conclusion and Future Work}
+
+We built SQLGate, a fully local text-to-SQL system with a learned reliability gate. Five sampled
+queries from a frozen 7B model are executed safely; 75 features describe how they ran, how much they
+agree, how confident the model was, how the SQL is built and whether it fits the question; and a
+classical classifier predicts whether the answer is correct. On databases it has never seen, the
+best classifiers reach a ROC-AUC of 0.88, well above sample agreement (0.77) and token probability
+(0.69), and with a 10\% error target the gate answers 31.0\% of questions at 10.5\% error, where neither single
+signal can answer a useful share. The target holds only approximately, and not on every database. In an extra
+experiment, using the classifier to pick among the candidates raises overall accuracy from 53.6\% to
+56.1--56.8\%. The repair agent is built but not evaluated.
+
+\textbf{Future work.}
+\begin{itemize}
+  \item \textbf{Evaluate the repair agent} (E5) with the protocol in Section~\ref{sec:res-repair}. Until then, its value is an open question.
+  \item \textbf{Audit the labels}: hand-check about 100 wrong answers and report BIRD's remaining noise
+        rate.
+  \item \textbf{Database-aware calibration}: re-calibrate with a few labelled questions from a new
+        database, or adjust the threshold using unlabelled statistics of the new database.
+  \item \textbf{More data and models}: BIRD's training split (69 more databases) and other local
+        models, to test how well the gate transfers.
+  \item \textbf{A user-facing service}: an API and dashboard that show the answer, the confidence and
+        the reason for abstaining.
+\end{itemize}
+
+% ================================================================ 10
+\section{Contributions}
+
+This report was written jointly by all three authors.
+
+\begin{table}[H]
+\centering
+\small
+\begin{tabularx}{\linewidth}{l X}
+\toprule
+\textbf{Member} & \textbf{Contributions} \\
+\midrule
+Shamitha Theertha Prasanna & Project structure and data layer (BIRD loading, safe executor, result
+  comparison and labels, database folds); prompt builder and SQL extraction; resumable generator and
+  Colab notebooks; smoke test and pilot run; proposed classifier-based answer selection. \\
+Nitish Rathore & Reliability features (75 features in five groups); classifiers, nested
+  leave-one-database-out training and calibration (E1); decision gate; repair agent and its tools. \\
+Pranav Kumaar & Crash-safe full generation run with top-5 log-probabilities and data releases;
+  frozen-clock fix; execution, answer selection and labelling of all candidates; per-candidate
+  scoring and selection (E6); repair from the per-candidate gate and the repair Colab notebook;
+  project documentation. \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+% ================================================================ references
+\begin{thebibliography}{99}
+\small
+
+\bibitem{bird}
+J.~Li, B.~Hui, G.~Qu, et al.
+\newblock Can LLM already serve as a database interface? A big bench for large-scale database
+  grounded text-to-SQLs (BIRD).
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2023.
+
+\bibitem{jin2026}
+Jin et al.
+\newblock Pervasive annotation errors break text-to-SQL benchmarks and leaderboards.
+\newblock arXiv:2601.08778, 2026.
+
+\bibitem{selfconsistency}
+X.~Wang, J.~Wei, D.~Schuurmans, et al.
+\newblock Self-consistency improves chain of thought reasoning in language models.
+\newblock In \emph{International Conference on Learning Representations (ICLR)}, 2023.
+
+\bibitem{somov2025}
+O.~Somov and E.~Tutubalina.
+\newblock Confidence estimation for error detection in text-to-SQL systems.
+\newblock In \emph{Proceedings of the AAAI Conference on Artificial Intelligence}, 2025.
+
+\bibitem{trustsql}
+G.~Lee et al.
+\newblock TrustSQL: Benchmarking text-to-SQL reliability with penalty-based scoring.
+\newblock arXiv:2403.15879, 2024.
+
+\bibitem{geifman2017}
+Y.~Geifman and R.~El-Yaniv.
+\newblock Selective classification for deep neural networks.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2017.
+
+\bibitem{platt1999}
+J.~Platt.
+\newblock Probabilistic outputs for support vector machines and comparisons to regularized
+  likelihood methods.
+\newblock In \emph{Advances in Large Margin Classifiers}, MIT Press, 1999.
+
+\bibitem{zadrozny2002}
+B.~Zadrozny and C.~Elkan.
+\newblock Transforming classifier scores into accurate multiclass probability estimates.
+\newblock In \emph{Proceedings of the ACM SIGKDD Conference on Knowledge Discovery and Data Mining}, 2002.
+
+\bibitem{guo2017}
+C.~Guo, G.~Pleiss, Y.~Sun, and K.~Q.~Weinberger.
+\newblock On calibration of modern neural networks.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2017.
+
+\bibitem{dinsql}
+M.~Pourreza and D.~Rafiei.
+\newblock DIN-SQL: Decomposed in-context learning of text-to-SQL with self-correction.
+\newblock In \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2023.
+
+\bibitem{egd}
+C.~Wang, K.~Tatwawadi, M.~Brockschmidt, et al.
+\newblock Robust text-to-SQL generation with execution-guided decoding.
+\newblock arXiv:1807.03100, 2018.
+
+\bibitem{qwen25coder}
+B.~Hui, J.~Yang, Z.~Cui, et al.
+\newblock Qwen2.5-Coder technical report.
+\newblock arXiv:2409.12186, 2024.
+
+\bibitem{awq}
+J.~Lin, J.~Tang, H.~Tang, et al.
+\newblock AWQ: Activation-aware weight quantization for LLM compression and acceleration.
+\newblock In \emph{Proceedings of Machine Learning and Systems (MLSys)}, 2024.
+
+\bibitem{vllm}
+W.~Kwon, Z.~Li, S.~Zhuang, et al.
+\newblock Efficient memory management for large language model serving with PagedAttention.
+\newblock In \emph{Proceedings of the ACM Symposium on Operating Systems Principles (SOSP)}, 2023.
+
+\bibitem{sklearn}
+F.~Pedregosa, G.~Varoquaux, A.~Gramfort, et al.
+\newblock Scikit-learn: Machine learning in Python.
+\newblock \emph{Journal of Machine Learning Research}, 12:2825--2830, 2011.
+
+\end{thebibliography}
+
+\textit{Data license.} BIRD is distributed under CC BY-SA 4.0. Any released derivative of our data
+(generated queries, labels, features) credits BIRD and uses the same license.
+
+% ================================================================ appendices
+\newpage
+\appendix
+
+\section{All 75 Features}
+\label{app:features}
+
+``Served'' refers to the served answer (or, when nothing can be served, the most confident sample).
+Features marked (log) use $\log(1+x)$.
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabularx}{\linewidth}{l X}
+\toprule
+\multicolumn{2}{l}{\textbf{Execution (13)}} \\
+\midrule
+\fname{exec_success_rate}    & share of the 5 samples that ran without error \\
+\fname{exec_n_schema_errors} & samples that failed on a missing or ambiguous column / table \\
+\fname{exec_n_timeouts}      & samples that timed out \\
+\fname{exec_n_other_errors}  & samples that failed for another reason (syntax, function, \dots) \\
+\fname{exec_empty_rate}      & of the samples that ran, the share that returned no rows \\
+\fname{exec_log_mean_time}   & mean run time of the samples that ran (log) \\
+\fname{has_served}           & 1 if any answer can be served \\
+\fname{served_empty}         & served answer has no rows \\
+\fname{served_log_rows}      & number of rows of the served answer (log) \\
+\fname{served_n_cols}        & number of columns of the served answer \\
+\fname{served_single_value}  & served answer is exactly one row and one column \\
+\fname{served_has_null}      & served answer contains a NULL (in its first rows) \\
+\fname{served_log_time}      & run time of the served query (log) \\
+\midrule
+\multicolumn{2}{l}{\textbf{Agreement (11)}} \\
+\midrule
+\fname{agree_top}      & samples that return the served answer (0--5) \\
+\fname{agree_share}    & the same, as a share of the samples \\
+\fname{agree_second}   & samples that return the runner-up answer \\
+\fname{agree_margin}   & \fname{agree_top} minus \fname{agree_second} \\
+\fname{agree_n_groups} & number of distinct answers \\
+\fname{agree_n_valid}  & number of samples that produced a usable answer \\
+\fname{agree_entropy}  & entropy of the vote distribution (0 = all agree) \\
+\fname{agree_tie}      & 1 if the served answer was decided by the tie-break \\
+\fname{greedy_ok}      & greedy query ran \\
+\fname{greedy_agrees}  & greedy query returns the served answer \\
+\fname{sql_n_distinct} & number of distinct SQL texts among the 5 samples \\
+\midrule
+\multicolumn{2}{l}{\textbf{Confidence (14)}, computed over the SQL tokens only} \\
+\midrule
+\fname{conf_served_mean_lp}, \fname{conf_served_min_lp} & mean and minimum token log-probability of the served query \\
+\fname{conf_served_top1_share} & share of tokens that were the model's first choice \\
+\fname{conf_served_mean_margin}, \fname{conf_served_min_margin} & gap between the first and second choice, mean and minimum \\
+\fname{conf_served_mean_entropy}, \fname{conf_served_max_entropy} & entropy of the top-5 choices, mean and maximum \\
+\fname{conf_served_log_tokens} & length of the served query in tokens (log) \\
+\fname{conf_served_cut_off}    & reply hit the length limit or had no proper code block \\
+\fname{conf_all_mean_lp}, \fname{conf_all_min_lp}, \fname{conf_all_mean_entropy} & the same ideas over all 5 samples \\
+\fname{conf_greedy_mean_lp}, \fname{conf_greedy_min_lp} & mean and minimum log-probability of the greedy query \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\begin{table}[H]
+\centering
+\footnotesize
+\begin{tabularx}{\linewidth}{l X}
+\toprule
+\multicolumn{2}{l}{\textbf{SQL structure (20)}, of the served query, parsed with SQLGlot} \\
+\midrule
+\fname{sql_parse_ok}      & query parses \\
+\fname{sql_log_chars}     & query length in characters (log) \\
+\fname{sql_n_tables}, \fname{sql_n_joins}, \fname{sql_n_subqueries} & number of tables, joins and subqueries \\
+\fname{sql_n_aggregates}  & number of aggregate functions (\texttt{COUNT}, \texttt{SUM}, \texttt{AVG}, \dots) \\
+\fname{sql_n_conditions}  & number of \texttt{WHERE} / \texttt{HAVING} conditions \\
+\fname{sql_n_select_cols} & number of selected (output) columns \\
+\fname{sql_n_literals}    & number of literal values \\
+\fname{sql_int_division}  & a division where neither side is a real number (SQLite then divides as integers) \\
+\fname{sql_has_*} (10)    & clause flags: \texttt{GROUP BY}, \texttt{ORDER BY}, \texttt{LIMIT}, \texttt{HAVING},
+                            \texttt{DISTINCT}, \texttt{CASE}, \texttt{CAST}, \texttt{LIKE}, \texttt{UNION}, window function \\
+\midrule
+\multicolumn{2}{l}{\textbf{Question--SQL fit (17)}} \\
+\midrule
+\fname{fit_asks_*} (6)    & the question asks for a count, per-group values, a superlative, a percentage,
+                            an average or distinct values (keyword rules, e.g.\ ``how many'', ``each'', ``highest'') \\
+\fname{fit_*_missing} (6) & the question asks for it but the SQL lacks the matching construct
+                            (\texttt{COUNT}, \texttt{GROUP BY}, \texttt{ORDER BY}/\texttt{MAX}/\texttt{MIN},
+                            division, \texttt{AVG}, \texttt{DISTINCT}) \\
+\fname{fit_ev_n_literals}       & number of quoted values in the hint (e.g.\ \texttt{'Blue'}) \\
+\fname{fit_ev_literal_coverage} & share of those values that appear in the SQL, spelled exactly \\
+\fname{fit_ev_case_mismatch}    & values that appear only with different capitals \\
+\fname{fit_has_evidence}        & the question comes with a hint \\
+\fname{fit_q_n_words}           & question length in words \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\section{Example Prompt}
+\label{app:prompt}
+
+The prompt for question 721 (schema shortened). The first line is the system message; the rest is
+the user message.
+
+\begin{codebox}
+\begin{verbatim}
+[system] You are a SQLite expert. Given a database schema, an optional hint,
+         and a question, write one SQLite query that answers the question.
+         (+ 4 short rules)
+
+[user]   Database schema:
+         CREATE TABLE colour (
+           id INTEGER PRIMARY KEY,
+           colour TEXT  -- examples: 'No Colour', 'Amber', 'Auburn'
+         );
+         CREATE TABLE superhero (
+           id INTEGER PRIMARY KEY,
+           superhero_name TEXT,  -- examples: '3-D Man', 'A-Bomb', 'Abe Sapien'
+           eye_colour_id INTEGER,
+           ...
+           FOREIGN KEY (eye_colour_id) REFERENCES colour(id)
+         );
+         ...
+         Hint: blue eyes refers to colour = 'Blue' and eye_colour_id = colour.id;
+         Question: How many superheroes have blue eyes?
+
+         Return one SQLite query in a ```sql code block.
+\end{verbatim}
+\end{codebox}
+
+For this question, all six generated queries returned the correct answer (234): four were identical
+to the greedy query, and two were different but equivalent formulations.
+
+\section{Reproducing the Results}
+\label{app:repro}
+
+The code and full instructions are in the project repository (\texttt{README.md}). Everything after
+generation runs on a laptop without a GPU. The generated queries and their execution results are published as
+data releases, so no GPU step and no query execution has to be repeated. All experiment numbers in this report
+come from \texttt{results/canonical/full\_v2/}. Its \texttt{manifest.json} records the code commit, Python and
+library versions, seed (42), commands, and checksums of all inputs and outputs.
+
+\textbf{Canonical run} (Python 3.10, about 40 minutes):
+
+\begin{codebox}
+\begin{verbatim}
+pip install -c requirements-canonical.txt -e . pytest tokenizers
+gh release download exec-full_v2 -p exec_full_v2.zip
+unzip -o exec_full_v2.zip -d .              # executions, labels, features, folds
+python scripts/10_canonical_run.py --verify results/canonical/full_v2
+                                            # reruns E1-E4 and E6 and compares
+python scripts/11_check_report.py           # report numbers = saved outputs
+python -m pytest -q                         # automated tests
+\end{verbatim}
+\end{codebox}
+
+\textbf{The steps it runs}, each usable on its own:
+
+\begin{codebox}
+\begin{verbatim}
+python scripts/07_train_classifiers.py      # E1, E3
+python scripts/07b_decision_gate.py         # E4
+python scripts/07e_candidate_selection.py   # E6 (extra experiment)
+python scripts/08_run_experiments.py        # E2, intervals, leakage checks
+python scripts/09_protocol_audit.py         # protocol checks, per-database results
+\end{verbatim}
+\end{codebox}
+
+\textbf{From the raw data instead of the release} (about 20 minutes more; run times differ, so results move
+as described in Section~\ref{sec:runs}):
+
+\begin{codebox}
+\begin{verbatim}
+python scripts/01_download_bird.py          # BIRD dev (cleaned) + databases
+python scripts/02_reference_results.py      # reference results, run once
+python scripts/03_make_folds.py             # 11 leave-one-database-out folds
+gh release download data-full_v2 -p full_v2.zip
+unzip full_v2.zip -d data/generations/      # generated queries (or: Step 2 on Colab)
+python scripts/05_execute_and_label.py      # execute, select, label
+python scripts/06_extract_features.py       # 75 features per question
+python scripts/06b_candidate_features.py    # per-candidate features (E6)
+python scripts/08b_report_facts.py --old-gold   # dataset, prompt and execution facts
+python scripts/08c_run_to_run_sensitivity.py    # run-to-run variation
+\end{verbatim}
+\end{codebox}
+
+\end{document}

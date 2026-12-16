@@ -1,0 +1,26 @@
+{
+  "folds": {
+    "status": "pass",
+    "detail": "11 folds, each one whole database; 1534 questions"
+  },
+  "test labels (question level)": {
+    "status": "pass",
+    "detail": "logistic_regression: flipping each test database's labels changes nothing fitted for it"
+  },
+  "test labels (candidate level)": {
+    "status": "pass",
+    "detail": "naive_bayes: flipping each test database's labels changes nothing fitted for it"
+  },
+  "candidates of one question stay together": {
+    "status": "pass",
+    "detail": "6310 candidates of 1446 questions; 0 questions split in 11 outer and 110 inner folds; no ID, label or difficulty column among the features"
+  },
+  "features without gold SQL or difficulty": {
+    "status": "pass",
+    "detail": "rebuilt tables equal the saved ones: question True, candidate True"
+  },
+  "repair prompts without gold SQL or difficulty": {
+    "status": "pass",
+    "detail": "1534 prompts built twice; 0 differ, 0 contain the junk gold SQL"
+  }
+}

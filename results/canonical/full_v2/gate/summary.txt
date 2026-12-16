@@ -1,0 +1,53 @@
+Run full_v2: 1534 questions; serving everything: coverage 100%, error 46.4%
+Gate model: auto (chosen per fold by inner CV: {'random_forest': 10, 'logistic_regression': 1})
+Thresholds chosen on the 10 training databases of each fold; platt calibration.
+
+Coverage and served error on unseen databases, per risk target (pooled over 11 databases).
+'over' = databases whose served error exceeds the target (of those where anything is served).
+  model                method    target  coverage  error   over  worst db
+  auto                 empirical     5%      6.6%   4.0%   1/11     18.2%
+  auto                 empirical    10%     31.0%  10.5%   5/11     28.6%
+  auto                 empirical    15%     45.8%  15.1%   6/11     24.4%
+  auto                 empirical    20%     55.8%  20.1%   8/11     38.5%
+  auto                 ucb           5%      0.7%   0.0%   0/4       0.0%
+  auto                 ucb          10%     16.9%   8.9%   4/11     27.3%
+  auto                 ucb          15%     38.3%  12.8%   5/11     28.6%
+  auto                 ucb          20%     51.2%  17.6%   7/11     30.8%
+  baseline_agreement   empirical     5%      0.0%   nan%   0/0       nan%
+  baseline_agreement   empirical    10%      0.0%   nan%   0/0       nan%
+  baseline_agreement   empirical    15%      0.0%   nan%   0/0       nan%
+  baseline_agreement   empirical    20%     18.8%  27.8%   5/5      33.3%
+  baseline_agreement   ucb           5%      0.0%   nan%   0/0       nan%
+  baseline_agreement   ucb          10%      0.0%   nan%   0/0       nan%
+  baseline_agreement   ucb          15%      0.0%   nan%   0/0       nan%
+  baseline_agreement   ucb          20%      0.0%   nan%   0/0       nan%
+  baseline_logprob     empirical     5%      0.7%  18.2%   1/2      20.0%
+  baseline_logprob     empirical    10%      1.7%  15.4%   1/6      26.7%
+  baseline_logprob     empirical    15%      4.0%  19.4%   4/8      33.3%
+  baseline_logprob     empirical    20%     15.0%  19.6%   5/11     37.5%
+  baseline_logprob     ucb           5%      0.0%   nan%   0/0       nan%
+  baseline_logprob     ucb          10%      0.0%   nan%   0/0       nan%
+  baseline_logprob     ucb          15%      0.0%   nan%   0/0       nan%
+  baseline_logprob     ucb          20%      0.0%   nan%   0/0       nan%
+
+Per database at the project setting (empirical, target 10%):
+  california_schools       threshold 0.828  coverage   7.9%  error  28.6%  (n=89)
+  card_games               threshold 0.820  coverage  37.2%  error  12.7%  (n=191)
+  codebase_community       threshold 0.844  coverage  40.3%  error  13.3%  (n=186)
+  debit_card_specializing  threshold 0.826  coverage  31.2%  error  10.0%  (n=64)
+  european_football_2      threshold 0.851  coverage  30.2%  error   5.1%  (n=129)
+  financial                threshold 0.823  coverage   2.8%  error   0.0%  (n=106)
+  formula_1                threshold 0.847  coverage  27.0%  error   6.4%  (n=174)
+  student_club             threshold 0.836  coverage  45.6%  error   6.9%  (n=158)
+  superhero                threshold 0.843  coverage  62.0%  error   6.2%  (n=129)
+  thrombosis_prediction    threshold 0.837  coverage  13.5%  error  18.2%  (n=163)
+  toxicology               threshold 0.835  coverage  26.9%  error  20.5%  (n=145)
+
+What goes to repair (1059 questions, 69%) at the project setting:
+  already correct, withheld by the gate:           397  (37%)
+  wrong, but another of the 5 samples was right:   123  (12%)
+  wrong, and no sample was right:                  539  (51%)
+  Served: 475, of which wrong: 50
+
+Final gate (all 11 databases): random_forest
+  serve threshold 0.848 (empirical, target 10%) -> results/gate/full_v2/gate.joblib
