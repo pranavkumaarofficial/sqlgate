@@ -8,10 +8,70 @@ the answer can be trusted. For each question it:
 1. asks the model for **5 candidate SQL queries**,
 2. runs them **read-only** on the database and picks the most common result,
 3. uses a **machine-learning classifier** to estimate the chance that the answer is correct,
-4. **serves** confident answers, sends doubtful ones to a **repair agent**, or **abstains**.
+4. **serves** confident answers and withholds the rest (**abstains**).
+
+A repair agent for the withheld questions is built but has not been evaluated.
 
 The language model is used as-is (never trained). The ML part of the project is the classifier that
 predicts correctness.
+
+## Try it
+
+Python 3.10 or newer. No GPU, no dataset download, about 1 MB of bundled data.
+
+```bash
+git clone https://github.com/pranavkumaarofficial/cs589-project.git
+cd cs589-project
+pip install .
+sqlgate demo
+```
+
+```
+Question    How many superheroes have blue eyes?
+
+What happened
+  query 1 of 5: 1 row  <- majority answer
+  ...
+  5 of 5 queries agree on the answer.
+
+Selected SQL
+  SELECT COUNT(*)
+  FROM superhero
+  JOIN colour ON superhero.eye_colour_id = colour.id
+  WHERE colour.colour = 'Blue'
+
+Confidence  91% that this answer is correct (shown to the user from 84%)
+Decision    SERVE
+
+Answer
+  COUNT(*)
+  --------
+  234
+```
+
+More to try: `sqlgate demo 720` (a wrong answer, withheld), `sqlgate demo 763` (a wrong answer SQLGate
+trusts), `sqlgate demo --random`, `--list`, `--all`, `--json`.
+
+**What is real here.** The SQL was written by Qwen2.5-Coder-7B in the project's main run and saved. The demo runs
+it on the database now, then picks the answer, computes the 75 features and applies the gate. The gate was trained on the
+other 10 BIRD databases, so it has never seen this one. All 129 questions are included, and a test checks
+that each gets the same confidence and decision as in the report's results.
+
+**What it cannot do yet.** It replays saved questions. Asking your own question needs the language model on a
+GPU, and that is not wired to the command line.
+
+## Results and limits
+
+| On 1,534 BIRD questions, each database unseen in training | |
+|---|---|
+| Answers that are wrong if everything is shown | 46.4% |
+| SQLGate with a 10% error target | answers 31.0% of questions, 10.5% of those wrong |
+| Ranking right above wrong answers (ROC-AUC, random forest) | 0.882, against 0.772 for sample agreement alone |
+
+- **10% is a target, not a guarantee.** Error was above it on 5 of the 11 databases.
+- **SQLGate is cautious.** It also withholds many correct answers.
+- **Results move by about two points between runs**, because query run times are features.
+- **One model, one benchmark.** Other language models and databases outside BIRD have not been tested.
 
 ---
 
@@ -96,6 +156,7 @@ flowchart TD
 | Reliability classifier | `src/sqlgate/models/` | laptop | ✅ trained and compared (Step 5) |
 | Decision gate | `src/sqlgate/decision/` | laptop | ✅ |
 | Repair agent | `src/sqlgate/agent/` | **Colab GPU** (uses the LLM) | 🟡 built, GPU run pending |
+| One question end to end, `sqlgate demo` | `src/sqlgate/pipeline.py`, `cli.py`, `demo/` | laptop | ✅ saved model outputs |
 | API and dashboard | `src/sqlgate/api/`, `src/sqlgate/dashboard/` | laptop + GPU for the LLM | ⬜ |
 
 > The diagram is written in [Mermaid](https://mermaid.js.org/). GitHub renders it automatically. In
@@ -203,7 +264,7 @@ python scripts/06_extract_features.py    # Step 4    feature table
 python scripts/07_train_classifiers.py    # Step 5    classifiers vs baselines (~1 min)
 python scripts/07b_decision_gate.py       # Step 6    decision gate (~1 min)
 python scripts/07c_repair.py prepare      # Step 7    repair prompts (~30 s; the GPU part is below)
-python -m pytest -q                      # expect: 122 passed
+python -m pytest -q                      # expect: 127 passed
 ```
 
 **Get the generated queries (Step 2 output) without a GPU.** The full run is published as a GitHub
@@ -1273,8 +1334,17 @@ thrombosis_prediction, toxicology). Difficulty: 860 simple / 443 moderate / 231 
 | `src/sqlgate/models/` | classifiers, training, calibration, evaluation ✅ |
 | `src/sqlgate/decision/` | serve / repair / abstain gate ✅ |
 | `src/sqlgate/agent/` | repair agent and its tools (built, not evaluated) |
-| `src/sqlgate/api/`, `src/sqlgate/dashboard/` | FastAPI service and Streamlit dashboard |
+| `src/sqlgate/pipeline.py`, `cli.py`, `demo/` | one question end to end; the `sqlgate demo` command and its bundled data ✅ |
+| `src/sqlgate/api/`, `src/sqlgate/dashboard/` | FastAPI service and Streamlit dashboard (not started) |
 | `tests/` | tests (`python -m pytest -q`) |
 | `results/canonical/` | the saved canonical run behind the report (committed); other `results/` folders are not |
 | `report/` | report source and `CLAIMS.md` (each number with its source) |
 | `.github/workflows/tests.yml` | CI: tests and the report check |
+
+---
+
+## License
+
+The code is under the [MIT License](LICENSE). The demo data in `src/sqlgate/demo/data/` comes from
+[BIRD](https://bird-bench.github.io/) and is shared under CC BY-SA 4.0; see
+[its README](src/sqlgate/demo/data/README.md). Want to help? Start with [CONTRIBUTING.md](CONTRIBUTING.md).

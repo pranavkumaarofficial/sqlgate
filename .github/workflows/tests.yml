@@ -23,3 +23,8 @@ jobs:
       - run: python -m pytest -q -rs
       - name: Report numbers match the canonical run
         run: python scripts/11_check_report.py
+      # What a new user does: a normal install (not editable), run from another folder.
+      - name: Installed demo works
+        run: |
+          python -m venv /tmp/user && /tmp/user/bin/pip install -q .
+          cd /tmp && /tmp/user/bin/sqlgate demo && /tmp/user/bin/sqlgate demo --all
