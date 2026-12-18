@@ -31,6 +31,14 @@ def test_gate_was_not_trained_on_the_demo_database():
     assert demo.gate().meta["n_train"] == 1534 - len(demo.questions())
 
 
+def test_withheld_answers_carry_no_rows(answers):
+    withheld = [a for a in answers.values() if not a.served]
+    assert withheld and all(a.result is None for a in withheld)
+    assert all(a.result is not None and a.result.ok for a in answers.values() if a.served)
+    for a in withheld:  # the per-query records hold counts and hashes, never the rows
+        assert all("rows" not in c and "preview" not in c for c in a.candidates)
+
+
 def test_abstains_when_no_query_works(answers):
     gen = demo.questions()[721]["generation"]
     broken = {"greedy": None, "candidates": [{**s, "sql": "SELECT nope FROM nowhere"} for s in gen["candidates"]]}

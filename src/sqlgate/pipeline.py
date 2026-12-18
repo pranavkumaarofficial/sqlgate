@@ -35,9 +35,9 @@ class Answer:
     confidence: float               # calibrated P(correct)
     threshold: float                # serve if confidence >= threshold
     sql: str | None                 # the selected query, None if no sample gave a usable result
-    result: ExecutionResult | None  # what that query returned
+    result: ExecutionResult | None  # the answer's rows; None unless served, so a withheld answer never leaves here
     selection: Selection
-    candidates: list[dict[str, Any]]  # per sample: sql and its execution record
+    candidates: list[dict[str, Any]]  # per sample: sql and its execution record (row counts, no rows)
     features: dict[str, Any]
 
 
@@ -63,14 +63,16 @@ def answer_question(question: str, evidence: str, db_path: Path, generation: dic
     features = question_features(q, {"greedy": greedy, "candidates": samples}, exe, tie_break)
     p, decision = gate.decide(pd.DataFrame([features]))
     sql = samples[sel.served]["sql"] if sel.served is not None else None
+    served = bool(decision[0] == SERVE and sql is not None)
     return Answer(
         question=question,
-        served=bool(decision[0] == SERVE and sql is not None),
+        served=served,
         confidence=float(p[0]),
         threshold=float(gate.serve_threshold),
         sql=sql,
-        result=execute(Path(db_path), sql, timeout=timeout, max_rows=max_rows) if sql is not None else None,
+        result=execute(Path(db_path), sql, timeout=timeout, max_rows=max_rows) if served else None,
         selection=sel,
-        candidates=[{"sql": s["sql"], **e} for s, e in zip(samples, exe["candidates"], strict=True)],
+        candidates=[{"sql": s["sql"], **{k: v for k, v in e.items() if k != "preview"}}
+                    for s, e in zip(samples, exe["candidates"], strict=True)],
         features=features,
     )
