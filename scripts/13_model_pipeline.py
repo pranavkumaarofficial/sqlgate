@@ -52,7 +52,7 @@ def main() -> int:
         if (root / args.run / done_file).exists():
             continue
         cmd = [sys.executable, f"scripts/{script}", "--run", args.run]
-        if script.startswith("07"):
+        if script.startswith(("07_", "07b_")):
             cmd += ["--n-jobs", str(args.n_jobs)]
         t0 = time.time()
         with open(log, "a", encoding="utf-8") as f:

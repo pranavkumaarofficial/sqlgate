@@ -18,17 +18,17 @@ import pandas as pd
 
 from sqlgate.config import PROJECT_ROOT, load_config
 
-# run -> (model, parameters as named by the model, price prefill / cached prefill / sample)
+# run -> (model, total parameters from Hugging Face (active per token for MoE, from the name), price prefill / cached prefill / sample)
 RUNS = {
     "full_v2": ("Qwen2.5-Coder-7B-Instruct-AWQ (course run, T4 GPU)", "7B", None),
-    "qwen35_4b": ("Qwen3.5-4B", "4B", (0.10, 0.02, 0.50)),
-    "qwen35_9b": ("Qwen3.5-9B", "9B", (0.30, 0.06, 0.807)),
-    "qwen38_27b": ("Qwen3.8-27B", "27B", (0.50, 0.10, 3.50)),
-    "qwen36_35b_a3b": ("Qwen3.6-35B-A3B", "35B, 3B active", (0.45, 0.09, 1.335)),
-    "qwen4_35b_a3b": ("Qwen4-35B-A3B", "35B, 3B active", (0.12, 0.012, 0.96)),
-    "gptoss_120b": ("gpt-oss-120b", "120B (MoE)", (0.33, 0.066, 0.84)),
-    "deepseek_v41_flash": ("DeepSeek-V4.1-Flash-1017", "not stated", (0.35, 0.035, 1.40)),
-    "qwen35_397b": ("Qwen3.5-397B-A17B", "397B, 17B active", (1.65, 0.33, 7.50)),
+    "qwen35_4b": ("Qwen3.5-4B", "4.7B", (0.10, 0.02, 0.50)),
+    "qwen35_9b": ("Qwen3.5-9B", "9.7B", (0.30, 0.06, 0.807)),
+    "qwen38_27b": ("Qwen3.8-27B", "27.8B", (0.50, 0.10, 3.50)),
+    "qwen36_35b_a3b": ("Qwen3.6-35B-A3B", "36.0B, 3B active", (0.45, 0.09, 1.335)),
+    "qwen4_35b_a3b": ("Qwen4-35B-A3B", "56.8B, 3B active", (0.12, 0.012, 0.96)),
+    "gptoss_120b": ("gpt-oss-120b", "116.8B, MoE", (0.33, 0.066, 0.84)),
+    "deepseek_v41_flash": ("DeepSeek-V4.1-Flash-1017", "763B, MoE", (0.35, 0.035, 1.40)),
+    "qwen35_397b": ("Qwen3.5-397B-A17B", "403B, 17B active", (1.65, 0.33, 7.50)),
 }
 TARGET = 0.10
 
