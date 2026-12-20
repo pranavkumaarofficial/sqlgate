@@ -51,6 +51,13 @@ def main() -> int:
         root = PROJECT_ROOT / where if where.startswith("results") else cfg["paths"][where]
         if (root / args.run / done_file).exists():
             continue
+        lock = log.parent / f"{script}.lock"
+        if lock.exists():  # another process runs this step: wait for it instead of running it twice
+            while not (root / args.run / done_file).exists() and lock.exists():
+                time.sleep(30)
+            if (root / args.run / done_file).exists():
+                continue
+        lock.touch()
         cmd = [sys.executable, f"scripts/{script}", "--run", args.run]
         if script.startswith(("07_", "07b_")):
             cmd += ["--n-jobs", str(args.n_jobs)]
@@ -60,6 +67,7 @@ def main() -> int:
             f.flush()
             code = subprocess.run(cmd, cwd=PROJECT_ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
             f.write(f"  exit {code} after {time.time() - t0:.0f} s\n")
+        lock.unlink(missing_ok=True)
         if code:
             return code
     return 0

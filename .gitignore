@@ -27,3 +27,8 @@ models_store/
 # Local runs
 logs/
 .venv-gen/
+!results/models/
+results/models/*/
+!results/adaptive/
+results/adaptive/*/*
+!results/adaptive/*/summary.json
