@@ -27,8 +27,9 @@ models_store/
 # Local runs
 logs/
 .venv-gen/
-!results/models/
-results/models/*/
-!results/adaptive/
+# Model comparison results (small files) are committed
+!results/models/*.csv
+!results/models/*.md
+!results/adaptive/*/
 results/adaptive/*/*
 !results/adaptive/*/summary.json

@@ -1,0 +1,29 @@
+{
+  "always_6_queries": {
+    "coverage": 0.30964797913950454,
+    "served_error": 0.10526315789473684,
+    "answered": 475,
+    "wrong": 50,
+    "generated_tokens": 626809,
+    "queries_generated": 9204
+  },
+  "adaptive": {
+    "coverage": 0.3533246414602347,
+    "served_error": 0.11808118081180807,
+    "answered": 542,
+    "wrong": 64,
+    "generated_tokens": 551084,
+    "queries_generated": 7294
+  },
+  "stage1_only_greedy": {
+    "coverage": 0.24902216427640156,
+    "served_error": 0.09947643979057597,
+    "answered": 382,
+    "wrong": 38,
+    "generated_tokens": 104723,
+    "queries_generated": 9204
+  },
+  "stage1_served_share": 0.24902216427640156,
+  "token_saving": 0.12081032659071578,
+  "dbs_over_target": "6/11"
+}
