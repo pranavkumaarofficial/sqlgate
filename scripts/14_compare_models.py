@@ -29,6 +29,7 @@ RUNS = {
     "gptoss_120b": ("gpt-oss-120b", "116.8B, MoE", (0.33, 0.066, 0.84)),
     "deepseek_v41_flash": ("DeepSeek-V4.1-Flash-1017", "763B, MoE", (0.35, 0.035, 1.40)),
     "qwen35_397b": ("Qwen3.5-397B-A17B", "403B, 17B active", (1.65, 0.33, 7.50)),
+    "pool_q36_q38": ("Pool: Qwen3.6-35B-A3B + Qwen3.8-27B (10 samples)", "36.0B + 27.8B", None),
 }
 TARGET = 0.10
 
