@@ -1,4 +1,5 @@
 {
+  "kind": "logistic_regression",
   "feature_columns": [
     "exec_success_rate",
     "exec_n_schema_errors",
@@ -77,16 +78,24 @@
     "fit_q_n_words"
   ],
   "platt": [
-    1.621673352494449,
-    -0.04976349509984206
+    1.4623489553681042,
+    -0.08972151171909774
   ],
-  "serve_threshold": 0.8426392436738971,
+  "serve_threshold": 0.8361881164118357,
   "abstain_below": null,
   "meta": {
-    "model": "random_forest",
+    "model": "logistic_regression",
     "held_out_database": "superhero",
     "target_risk": 0.1,
     "n_train": 1405,
-    "run": "full_v2"
+    "run": "pool_q36_q38",
+    "language_models": [
+      "Qwen3.6-35B-A3B",
+      "Qwen3.8-27B"
+    ],
+    "all_databases": {
+      "coverage": 0.4654498044328553,
+      "served_error": 0.10224089635854339
+    }
   }
 }

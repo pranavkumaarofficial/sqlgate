@@ -73,3 +73,17 @@ def test_pick_best_takes_highest_p_per_question_and_earlier_row_on_ties():
     q = np.array([7, 7, 7, 3, 3])
     p = np.array([0.2, 0.9, 0.9, 0.4, 0.1])
     assert list(pick_best(q, p)) == [3, 1]  # question 3 -> row 3; question 7 -> row 1 (tie with row 2)
+
+
+def test_pooled_runs_add_the_source_model_and_cross_model_agreement():
+    gen, execs = _question()
+    single = candidate_rows(Q, gen, execs, "highest_mean_logprob")
+    assert "conf_source_model" not in single[0]  # one-model runs are unchanged
+    for i, s in enumerate(gen["candidates"]):
+        s["source_model"] = 0 if i < 2 else 1  # "a" comes only from model 0; "b" and "c" only from model 1
+    gen["candidates"][4] = {**gen["candidates"][4], "sql": "SELECT 1"}
+    execs["candidates"][4] = exe("a")  # now model 1 also returns "a"
+    rows = {r["candidate"]: r for r in candidate_rows(Q, gen, execs, "highest_mean_logprob")}
+    assert rows[0]["conf_source_model"] == 0 and rows[4]["conf_source_model"] == 1
+    assert rows[0]["agree_cand_n_models"] == 2 and rows[2]["agree_cand_n_models"] == 1
+    assert "conf_source_model" in feature_groups([c for c in rows[0] if c != "candidate"])["confidence"]

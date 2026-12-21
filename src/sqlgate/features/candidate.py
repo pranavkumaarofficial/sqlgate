@@ -9,6 +9,10 @@ were the one served:
     candidate stands: how many samples share its result, whether it is in the majority group, its
     group's rank, and whether the greedy query agrees with it.
 
+In a pooled run (samples from several models, scripts/17_pool_runs.py) two columns are added: the model
+that wrote the candidate (log-probabilities differ in scale between models) and how many of the models
+produced the same result. Runs of one model are unchanged.
+
 Only candidates whose query ran and was not cut off get a row: the others have no result to serve.
 Same rules as build.py: nothing here reads labels, reference answers, gold SQL or difficulty.
 """
@@ -56,6 +60,9 @@ def candidate_rows(q: Question, gen: dict[str, Any], exe: dict[str, Any], tie_br
             "agree_cand_is_majority": int(h == sel.result_hash),
             "greedy_agrees": int(greedy_hash is not None and greedy_hash == h),
         })
+        if "source_model" in samples[i]:  # pooled runs only (scripts/17_pool_runs.py): which model wrote it
+            row["conf_source_model"] = samples[i]["source_model"]
+            row["agree_cand_n_models"] = len({s["source_model"] for s, x in zip(samples, hashes) if x == h})
         row.update(confidence_features(samples, gen.get("greedy"), i))
         row.update(structure_features(sql))
         row.update(consistency_features(q.question, q.evidence, sql))

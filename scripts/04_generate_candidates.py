@@ -10,6 +10,10 @@ On a laptop (no GPU):
     python scripts/04_generate_candidates.py --run-name smoke --ids 721     # specific questions
     python scripts/04_generate_candidates.py --backend fake --run-name test --limit 5
 
+Hosted open-weight model, no GPU (needs TINKER_API_KEY):
+    python scripts/04_generate_candidates.py --backend tinker --model Qwen/Qwen3.8-27B:peft:262144:serving \
+        --run-name qwen38_27b --sample 20
+
 Re-running the same command resumes: questions already saved in the run folder are skipped.
 """
 
@@ -54,17 +58,22 @@ def main() -> None:
     parser.add_argument("--config", default=None)
     parser.add_argument("--run-name", default="full", help="output folder name under --out-root")
     parser.add_argument("--out-root", default=None, help="default: paths.generations from the config")
-    parser.add_argument("--backend", choices=["vllm", "fake"], default=None, help="default: generation.backend")
+    parser.add_argument("--backend", choices=["vllm", "fake", "tinker", "tinker-sdk"], default=None, help="default: generation.backend")
     parser.add_argument("--limit", type=int, default=None, help="first N questions (by question_id)")
     parser.add_argument("--sample", type=int, default=None, help="random N questions (fixed seed), for pilots")
     parser.add_argument("--ids", type=int, nargs="+", default=None, help="only these question_ids")
     parser.add_argument("--batch-size", type=int, default=64,
                         help="questions per batch (each = 6 requests). A crash loses at most one batch")
+    parser.add_argument("--model", default=None, help="override generation.model (recorded in meta.json)")
+    parser.add_argument("--reasoning-effort", default="none", help="tinker only; 'keep' = the model's default")
+    parser.add_argument("--workers", type=int, default=32, help="tinker only: requests in parallel")
     parser.add_argument("--dry-run", action="store_true", help="only report prompt lengths")
     args = parser.parse_args()
 
     cfg = load_config(args.config)
     gen = cfg["generation"]
+    if args.model:
+        gen["model"] = args.model
     ds = BirdDataset.from_config(cfg)
     questions = ds.questions(cfg["data"]["max_questions"])
     if args.ids:
@@ -85,7 +94,16 @@ def main() -> None:
         return
 
     backend_name = args.backend or gen["backend"]
-    if backend_name == "fake":
+    if backend_name == "tinker-sdk":
+        from sqlgate.generation.tinker_sdk_backend import TinkerSDKBackend
+
+        backend = TinkerSDKBackend(gen["model"])
+    elif backend_name == "tinker":
+        from sqlgate.generation.tinker_backend import TinkerBackend
+
+        backend = TinkerBackend(gen["model"], None if args.reasoning_effort == "keep" else args.reasoning_effort,
+                                workers=args.workers)
+    elif backend_name == "fake":
         from sqlgate.generation.backends import FakeBackend
 
         backend = FakeBackend()
@@ -100,13 +118,21 @@ def main() -> None:
     try:
         out_path = generate_run(questions, builder, backend, gen, out_root / args.run_name,
                                 base_seed=cfg["seed"], batch_size=args.batch_size,
-                                log=lambda msg: print(msg, flush=True))
+                                log=lambda msg: print(msg, flush=True),
+                                extra_settings={"backend": backend_name} if backend_name.startswith("tinker") else None)
         print(f"Done. Output: {out_path}", flush=True)
     except BaseException:  # includes Ctrl-C / notebook interrupt
         traceback.print_exc()
         print("Stopped. Saved batches are kept: run the same command again to continue.", flush=True)
         status = 1
     finally:
+        if hasattr(backend, "usage"):
+            import json
+
+            usage_path = out_root / args.run_name / "usage.jsonl"
+            with open(usage_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(backend.usage) + "\n")
+            print(f"API usage this session: {backend.usage}", flush=True)
         try:
             backend.close()
         except Exception:

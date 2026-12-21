@@ -23,3 +23,20 @@ models_store/
 # The canonical run behind the report is committed (scripts/10_canonical_run.py)
 !results/canonical/full_v2/
 !results/canonical/full_v2_facts/
+
+# Local runs
+logs/
+.venv-gen/
+# Model comparison results (small files) are committed
+!results/models/*.csv
+!results/models/*.md
+!results/adaptive/*/
+results/adaptive/*/*
+!results/adaptive/*/summary.json
+# Gate summaries of every model run; the pooled run's decisions are what the demo is checked against
+!results/gate/*/
+results/gate/*/*
+!results/gate/*/summary.txt
+!results/gate/*/per_db.csv
+!results/gate/*/gate_metrics.csv
+!results/gate/pool_q36_q38/decisions.csv

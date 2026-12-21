@@ -9,7 +9,7 @@ python scripts/11_check_report.py      # the report's numbers equal the saved re
 sqlgate demo
 ```
 
-README section 3 explains how to get the BIRD data (1.4 GB) for the skipped tests.
+[docs/REPRODUCTION.md](docs/REPRODUCTION.md) (Step 1.1) explains how to get the BIRD data (1.4 GB) for the skipped tests.
 
 ## Pull requests
 
@@ -29,6 +29,6 @@ README section 3 explains how to get the BIRD data (1.4 GB) for the skipped test
 ## Good places to start
 
 - Connect a language model to `answer_question()` in `src/sqlgate/pipeline.py`, so `sqlgate` can answer new questions.
-- Evaluate the repair agent (README, Step 7). It is built, but there are no results yet.
+- Evaluate the repair agent ([docs/REPRODUCTION.md](docs/REPRODUCTION.md), Step 7). It is built, but there are no results yet.
 - Measure the gate without run-time features, so that decisions do not depend on the computer.
 - Test the gate on databases outside BIRD.
