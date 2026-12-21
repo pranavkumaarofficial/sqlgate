@@ -1374,8 +1374,17 @@ over the target every time. Two thresholds, each set for 10% on its own, do not 
 - **Generation was hosted.** Speed and memory on local hardware were not measured. Run times, which are
   features, come from the same laptop for every model.
 
-**Reproduce.** Generation needs a Tinker API key in `TINKER_API_KEY`, and the SDK needs Python 3.11 or
-newer (`pip install tinker jinja2`). Everything after generation runs on a laptop.
+**Reproduce.** The generations, executions and feature tables of every run are in the release
+[`data-model-sweep`](https://github.com/pranavkumaarofficial/cs589-project/releases/tag/data-model-sweep), one
+zip per model. To skip generation, download a run and start at step 2 below (it also needs `exec-full_v2` for the
+reference answers and folds):
+
+```bash
+gh release download data-model-sweep -p qwen36_35b_a3b.zip && unzip -o qwen36_35b_a3b.zip -d .
+```
+
+Generating again needs a Tinker API key in `TINKER_API_KEY`, and the SDK needs Python 3.11 or newer
+(`pip install tinker jinja2`). Everything after generation runs on a laptop.
 
 ```bash
 # 1. generate (hosted): SDK models, or endpoint models with --backend tinker and a :serving model id
