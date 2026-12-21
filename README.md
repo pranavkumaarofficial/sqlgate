@@ -1,6 +1,6 @@
 # SQLGate: Selective Answering for Local Text-to-SQL
 
-Shamitha Theertha Prasanna, Nitish Rathore, Pranav Kumaar\
+Shamitha Theertha Prasanna, Nitish Rathore, Pranav Kumaar Sridhar\
 COMPSCI 589 (Machine Learning), University of Massachusetts Amherst, Fall 2026
 
 ## Abstract
@@ -263,7 +263,7 @@ development set of 2025-11-06. Derived data is shared under CC BY-SA 4.0, as BIR
 ```bibtex
 @misc{sqlgate2026,
   title  = {SQLGate: Selective Answering for Local Text-to-SQL},
-  author = {Prasanna, Shamitha Theertha and Rathore, Nitish and Kumaar, Pranav},
+  author = {Prasanna, Shamitha Theertha and Rathore, Nitish and Sridhar, Pranav Kumaar},
   year   = {2026},
   note   = {COMPSCI 589 course project, University of Massachusetts Amherst},
   url    = {https://github.com/pranavkumaarofficial/sqlgate}
