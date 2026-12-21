@@ -33,3 +33,10 @@ logs/
 !results/adaptive/*/
 results/adaptive/*/*
 !results/adaptive/*/summary.json
+# Gate summaries of every model run; the pooled run's decisions are what the demo is checked against
+!results/gate/*/
+results/gate/*/*
+!results/gate/*/summary.txt
+!results/gate/*/per_db.csv
+!results/gate/*/gate_metrics.csv
+!results/gate/pool_q36_q38/decisions.csv

@@ -16,8 +16,10 @@ def answers():
     return {qid: demo.replay(qid) for qid in demo.questions()}
 
 
-def test_demo_matches_the_canonical_run(answers):
-    dec = pd.read_csv(PROJECT_ROOT / "results/canonical/full_v2/gate/decisions.csv")
+def test_demo_matches_the_gate_of_its_run(answers):
+    run = demo.gate().meta["run"]
+    gate_dir = PROJECT_ROOT / ("results/canonical/full_v2/gate" if run == "full_v2" else f"results/gate/{run}")
+    dec = pd.read_csv(gate_dir / "decisions.csv")
     dec = dec[dec.db_id == "superhero"].set_index("question_id")
     assert set(answers) == set(dec.index) == set(demo.labels())
     for qid, a in answers.items():
@@ -63,3 +65,12 @@ def test_cli_serves_and_withholds(answers, capsys):
 def test_cli_unknown_question(capsys):
     assert main(["demo", "1"]) == 2
     assert "No saved question 1" in capsys.readouterr().err
+
+
+def test_cli_names_the_model_of_each_query(answers, capsys):
+    models = demo.gate().meta["language_models"]
+    assert main(["demo", "721"]) == 0
+    out = capsys.readouterr().out
+    assert " + ".join(models) in out
+    if len(models) > 1:
+        assert all(f"({m})" in out for m in models)

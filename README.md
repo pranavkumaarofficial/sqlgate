@@ -2,7 +2,7 @@
 
 **A reliability layer for local text-to-SQL.** COMPSCI 589 – Machine Learning course project.
 
-A local language model (Qwen2.5-Coder-7B) writes SQL for a user's question. SQLGate then decides whether
+A local language model (Qwen2.5-Coder-7B in the course run) writes SQL for a user's question. SQLGate then decides whether
 the answer can be trusted. For each question it:
 
 1. asks the model for **5 candidate SQL queries**,
@@ -33,17 +33,18 @@ sqlgate demo
 Question    How many superheroes have blue eyes?
 
 What happened
-  query 1 of 5: 1 row  <- majority answer
+  query 1 of 10 (Qwen3.6-35B-A3B): 1 row  <- majority answer
   ...
-  5 of 5 queries agree on the answer.
+  query 10 of 10 (Qwen3.8-27B): 1 row  <- majority answer
+  10 of 10 queries agree on the answer.
 
 Selected SQL
   SELECT COUNT(*)
-  FROM superhero
-  JOIN colour ON superhero.eye_colour_id = colour.id
-  WHERE colour.colour = 'Blue'
+  FROM superhero s
+  JOIN colour c ON s.eye_colour_id = c.id
+  WHERE c.colour = 'Blue'
 
-Confidence  91% that this answer is correct (shown to the user from 84%)
+Confidence  89% that this answer is correct (shown to the user from 84%)
 Decision    SERVE
 
 Answer
@@ -52,13 +53,15 @@ Answer
   234
 ```
 
-More to try: `sqlgate demo 720` (a wrong answer, withheld), `sqlgate demo 763` (a wrong answer SQLGate
-trusts), `sqlgate demo --random`, `--list`, `--all`, `--json`.
+More to try: `sqlgate demo 726` (a wrong answer, withheld), `sqlgate demo 763` (a wrong answer SQLGate
+trusts), `sqlgate demo 732` (a correct answer it withholds), `sqlgate demo --random`, `--list`, `--all`, `--json`.
 
-**What is real here.** The SQL was written by Qwen2.5-Coder-7B in the project's main run and saved. The demo runs
+**What is real here.** The SQL was written by two open-weight models, Qwen3.6-35B-A3B and Qwen3.8-27B, 5 queries
+each, in the pooled run of [Step 12](#step-12--model-sweep-eight-open-weight-models), and saved. The demo runs
 it on the database now, then picks the answer, computes the 75 features and applies the gate. The gate was trained on the
 other 10 BIRD databases, so it has never seen this one. All 129 questions are included, and a test checks
-that each gets the same confidence and decision as in the report's results.
+that each gets the same confidence and decision as in the pooled run's results. To bundle the course model's
+queries instead, run `python scripts/12_build_demo.py --run full_v2`.
 
 **What it cannot do yet.** It replays saved questions. Asking your own question needs the language model on a
 GPU, and that is not wired to the command line.
@@ -172,7 +175,7 @@ flowchart TD
 | Reliability classifier | `src/sqlgate/models/` | laptop | ✅ trained and compared (Step 5) |
 | Decision gate | `src/sqlgate/decision/` | laptop | ✅ |
 | Repair agent | `src/sqlgate/agent/` | **Colab GPU** (uses the LLM) | 🟡 built, GPU run pending |
-| One question end to end, `sqlgate demo` | `src/sqlgate/pipeline.py`, `cli.py`, `demo/` | laptop | ✅ saved model outputs |
+| One question end to end, `sqlgate demo` | `src/sqlgate/pipeline.py`, `cli.py`, `demo/` | laptop | ✅ saved outputs of the pooled run |
 | API and dashboard | `src/sqlgate/api/`, `src/sqlgate/dashboard/` | laptop + GPU for the LLM | ⬜ |
 
 > The diagram is written in [Mermaid](https://mermaid.js.org/). GitHub renders it automatically. In

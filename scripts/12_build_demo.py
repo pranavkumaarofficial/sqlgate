@@ -1,14 +1,16 @@
 """Build the files bundled with `sqlgate demo` (maintainers only; needs the BIRD data and both releases).
 
-    python scripts/12_build_demo.py
+    python scripts/12_build_demo.py                      # the pooled Qwen3.6-35B-A3B + Qwen3.8-27B run
+    python scripts/12_build_demo.py --run full_v2        # the course run
 
 Writes src/sqlgate/demo/data/: the superhero database, every one of its questions with the saved model
 outputs, the labels, and a gate fitted on the other 10 databases. All questions are included, not a selection.
-Fails if the demo would not give the confidence and decision of the canonical run for every question.
+Fails if the demo would not give the confidence and decision of that run's gate (Step 6) for every question.
 """
 
 from __future__ import annotations
 
+import argparse
 import gzip
 import json
 import shutil
@@ -26,13 +28,24 @@ from sqlgate.features.build import ID_COLUMNS
 from sqlgate.generation.generator import read_generations
 from sqlgate.models.train import fit_gate
 
-DB, RUN = "superhero", "full_v2"
-SAMPLE_FIELDS = ["sql", "text", "extraction", "finish_reason", "tokens", "logprobs", "ranks", "top_logprobs"]
+DB = "superhero"
+SAMPLE_FIELDS = ["sql", "text", "extraction", "finish_reason", "tokens", "logprobs", "ranks", "top_logprobs",
+                 "source_model"]  # source_model: pooled runs only
+
+
+def model_names(gen_dir) -> list[str]:
+    """Short names of the models that wrote the run, in source_model order."""
+    meta = json.loads((gen_dir / "meta.json").read_text(encoding="utf-8"))
+    settings = meta.get("source_settings") or [meta]
+    return [s["settings"]["model"].split("/")[-1].split(":")[0] for s in settings]
 
 
 def main() -> int:
     from sqlgate import demo
 
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--run", default="pool_q36_q38")
+    RUN = ap.parse_args().run
     cfg = load_config()
     g, seed, paths = cfg["gate"], cfg["seed"], cfg["paths"]
     demo.DATA.mkdir(parents=True, exist_ok=True)
@@ -41,7 +54,7 @@ def main() -> int:
 
     gens = read_generations(paths["generations"] / RUN)
     exes = read_executions(paths["executions"] / RUN / "executions.jsonl")
-    keep = lambda s: {k: s[k] for k in SAMPLE_FIELDS}  # noqa: E731
+    keep = lambda s: {k: s[k] for k in SAMPLE_FIELDS if k in s}  # noqa: E731
     records = [{"question_id": q.question_id, "question": q.question, "evidence": q.evidence,
                 "generation": {"greedy": keep(gens[q.question_id]["greedy"]),
                                "candidates": [keep(s) for s in gens[q.question_id]["candidates"]]},
@@ -59,28 +72,30 @@ def main() -> int:
     (demo.DATA / "labels.json").write_text(
         json.dumps({int(q): int(v) for q, v in zip(te.question_id, te.label)}) + "\n", encoding="utf-8", newline="\n")
     fit = fit_gate(g["model"], tr[cols], tr["label"].to_numpy(), tr["db_id"].to_numpy(), seed, cfg["calibration"])
-    if fit.name != "random_forest":
-        raise SystemExit(f"the fold chose {fit.name}; PortableGate only supports a random forest")
     thr = choose_threshold(tr["label"].to_numpy(), fit.oof_cal, g["target_risk"], g["threshold_method"], g["confidence"])
-    meta = {"model": fit.name, "held_out_database": DB, "target_risk": g["target_risk"], "n_train": len(tr), "run": RUN}
+    gate_dir = (PROJECT_ROOT / "results/canonical" / RUN / "gate") if RUN == "full_v2" else paths["results"] / "gate" / RUN
+    dec = pd.read_csv(gate_dir / "decisions.csv").set_index("question_id")
+    served = dec.decision == "serve"
+    meta = {"model": fit.name, "held_out_database": DB, "target_risk": g["target_risk"], "n_train": len(tr), "run": RUN,
+            "language_models": model_names(paths["generations"] / RUN),
+            "all_databases": {"coverage": float(served.mean()), "served_error": float(1 - dec.label[served].mean())}}
     full = DecisionGate(fit.model, fit.calibrator, cols, thr, g["abstain_below"], meta)
     portable = PortableGate.from_gate(full)
     np.testing.assert_allclose(portable.probability(te[cols]), full.probability(te[cols]), rtol=0, atol=1e-9)
     portable.save(demo.DATA)
 
-    # End to end: queries run now, confidence and decision as in the canonical run.
-    dec = pd.read_csv(PROJECT_ROOT / "results/canonical" / RUN / "gate/decisions.csv").set_index("question_id")
+    # End to end: queries run now, confidence and decision as in the run's gate.
     for r in records:
         qid, a = r["question_id"], demo.replay(r["question_id"])
         want = dec.loc[qid]
         if abs(a.confidence - want.p_cal) > 1e-6 or a.served != (want.decision == "serve"):
-            raise SystemExit(f"question {qid}: demo {a.confidence:.6f}/{a.served}, canonical {want.p_cal:.6f}/{want.decision}")
+            raise SystemExit(f"question {qid}: demo {a.confidence:.6f}/{a.served}, gate {want.p_cal:.6f}/{want.decision}")
         for now, saved in zip(a.candidates, exes[qid]["candidates"], strict=True):
             if now["result_hash"] != saved["result_hash"]:
                 raise SystemExit(f"question {qid}: a query returned a different result")
     for f in sorted(demo.DATA.iterdir()):
         print(f"  {f.stat().st_size / 1024:8.0f} KB  {f.name}")
-    print(f"All {len(records)} questions match the canonical run.")
+    print(f"Gate: {fit.name}. All {len(records)} questions match {gate_dir / 'decisions.csv'}.")
     return 0
 
 

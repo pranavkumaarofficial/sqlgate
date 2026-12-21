@@ -5,9 +5,9 @@ Built by `scripts/12_build_demo.py`. Contains all 129 questions on the `superher
 | File | What it is |
 |---|---|
 | `superhero.sqlite` | the database, unchanged, from the BIRD development set (2024-06-27) |
-| `replay.json.gz` | the BIRD questions and hints (2025-11-06), with the queries Qwen2.5-Coder-7B-Instruct-AWQ wrote for them, their token probabilities and recorded run times |
+| `replay.json.gz` | the BIRD questions and hints (2025-11-06), with the queries Qwen3.6-35B-A3B and Qwen3.8-27B wrote for them (5 each, the pooled run of Step 12), their token probabilities and recorded run times |
 | `labels.json` | whether the majority answer matches BIRD's reference answer; only used to show the outcome after the decision |
-| `gate.npz`, `gate.json` | the reliability gate, trained on the other 10 BIRD databases only |
+| `gate.npz`, `gate.json` | the reliability gate (a logistic regression), trained on the other 10 BIRD databases only |
 
 ## License
 

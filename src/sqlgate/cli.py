@@ -31,17 +31,19 @@ def _table(columns: list[str], rows: list[tuple], total: int) -> list[str]:
     return out
 
 
-def render(a: Answer, label: int | None = None) -> str:
+def render(a: Answer, label: int | None = None, sources: list[str] | None = None) -> str:
+    """`sources`: the model that wrote each query, shown when the queries come from several models."""
     out = [f"Question    {a.question}", "", "What happened"]
     n = len(a.candidates)
     for i, c in enumerate(a.candidates):
+        by = f" ({sources[i]})" if sources else ""
         if not c["ok"]:
             what = f"failed ({c['error_type']})"
         else:
             what = f"{c['n_rows']} row{'s' if c['n_rows'] != 1 else ''}"
             if c["result_hash"] is not None and c["result_hash"] == a.selection.result_hash:
                 what += "  <- majority answer"
-        out.append(f"  query {i + 1} of {n}: {what}")
+        out.append(f"  query {i + 1} of {n}{by}: {what}")
     if a.sql is None:
         out += ["  No query gave a usable result."]
     else:
@@ -74,6 +76,8 @@ def _demo(args: argparse.Namespace) -> int:
     from sqlgate import demo
 
     qs = demo.questions()
+    meta = demo.gate().meta
+    models = meta.get("language_models", ["Qwen2.5-Coder-7B-Instruct-AWQ"])
     if args.list:
         for qid, q in qs.items():
             print(f"{qid}  {q['question']}")
@@ -86,7 +90,10 @@ def _demo(args: argparse.Namespace) -> int:
         print(f"{len(qs)} questions on the superhero database, which the gate was not trained on")
         print(f"  without the gate: {len(qs)} answered, {always} wrong ({always / len(qs):.1%})")
         print(f"  with the gate:    {len(served)} answered, {wrong} wrong ({wrong / len(served) + 1e-9:.1%})")
-        print("This is the easiest of the 11 databases. Over all 11, the gate answers 31.0% with 10.5% wrong.")
+        overall = meta.get("all_databases")
+        if overall:
+            print(f"This is the easiest of the 11 databases. Over all 11, the gate answers {overall['coverage']:.1%} "
+                  f"with {overall['served_error']:.1%} wrong.")
         return 0
     qid = random.choice(list(qs)) if args.random else args.question
     if qid not in qs:
@@ -97,8 +104,10 @@ def _demo(args: argparse.Namespace) -> int:
     if args.json:
         print(json.dumps(_as_json(a), indent=2, ensure_ascii=False))
         return 0
-    print(f"SQLGate demo, question {qid} (saved Qwen2.5-Coder-7B queries, run now on a bundled database)\n")
-    print(render(a, demo.labels()[qid]))
+    print(f"SQLGate demo, question {qid} (saved queries from {' + '.join(models)}, run now on a bundled database)\n")
+    sources = ([models[s.get("source_model", 0)] for s in qs[qid]["generation"]["candidates"]]
+               if len(models) > 1 else None)
+    print(render(a, demo.labels()[qid], sources))
     print("\nTry: sqlgate demo --random | --list | --all")
     return 0
 
