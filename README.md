@@ -1,6 +1,6 @@
 # SQLGate: Selective Answering for Local Text-to-SQL
 
-Shamitha Theertha Prasanna, Nitish Rathore, Pranav Kumaar
+Shamitha Theertha Prasanna, Nitish Rathore, Pranav Kumaar\
 COMPSCI 589 (Machine Learning), University of Massachusetts Amherst, Fall 2026
 
 ## Abstract
@@ -15,6 +15,21 @@ target, SQLGate answers 31.0% of questions, of which 10.5% are wrong. A follow-u
 open-weight models (4.7B to 763B parameters) finds that accuracy plateaus at about 65%, that larger models
 are harder to gate, and that pooling the samples of two mid-size models lets the gate answer 46.5% of
 questions at 10.2% error.
+
+## About this repository
+
+SQLGate began as the course project for COMPSCI 589 (Machine Learning) at the University of Massachusetts
+Amherst in Fall 2026, and was extended after the course submission.
+
+- **Course version.** The tag [`course-submission`](https://github.com/pranavkumaarofficial/sqlgate/tree/course-submission)
+  preserves the code, report source and saved results as they stood for the course: the course model,
+  experiments E1 to E4 and E6, and the canonical run in `results/canonical/full_v2/`.
+- **Added later.** The `sqlgate demo` command and the model sweep (Table 2), including the pooled-model gate.
+- **Unchanged results.** Later work did not alter the course results. Table 1 and the report are produced
+  from the saved canonical run, and `scripts/11_check_report.py` checks every reported number against it in CI.
+  The PDF submitted for the course reported 30.8% answered at 9.7% error, from an earlier execution of the
+  same code; the canonical run gives 31.0% at 10.5%. Re-executing the queries moves these figures by about
+  two points ([docs/REPRODUCTION.md](docs/REPRODUCTION.md), Step 8).
 
 ## Results
 
@@ -68,8 +83,8 @@ The demo replays saved model outputs on one bundled database. It needs Python 3.
 dataset download.
 
 ```bash
-git clone https://github.com/pranavkumaarofficial/cs589-project.git
-cd cs589-project
+git clone https://github.com/pranavkumaarofficial/sqlgate.git
+cd sqlgate
 pip install .
 sqlgate demo
 ```
@@ -251,7 +266,7 @@ development set of 2025-11-06. Derived data is shared under CC BY-SA 4.0, as BIR
   author = {Prasanna, Shamitha Theertha and Rathore, Nitish and Kumaar, Pranav},
   year   = {2026},
   note   = {COMPSCI 589 course project, University of Massachusetts Amherst},
-  url    = {https://github.com/pranavkumaarofficial/cs589-project}
+  url    = {https://github.com/pranavkumaarofficial/sqlgate}
 }
 ```
 

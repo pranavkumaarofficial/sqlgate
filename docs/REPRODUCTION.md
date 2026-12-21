@@ -17,8 +17,8 @@ For an overview of the method and results, see the [README](../README.md).
 Requires Python 3.10 or newer.
 
 ```bash
-git clone https://github.com/pranavkumaarofficial/cs589-project.git
-cd cs589-project
+git clone https://github.com/pranavkumaarofficial/sqlgate.git
+cd sqlgate
 
 python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
@@ -85,7 +85,7 @@ python -m pytest -q                      # expect: 127 passed
 ```
 
 **Get the generated queries (Step 2 output) without a GPU.** The full run is published as a GitHub
-release, [`data-full_v2`](https://github.com/pranavkumaarofficial/cs589-project/releases/tag/data-full_v2)
+release, [`data-full_v2`](https://github.com/pranavkumaarofficial/sqlgate/releases/tag/data-full_v2)
 (9.6 MB zip, not in the git history). From the repo folder, with the [GitHub CLI](https://cli.github.com/)
 logged in (`gh auth login`):
 ```bash
@@ -608,7 +608,7 @@ instead of mixing setups. Each line of `batches.jsonl` records the GPU it ran on
 across machines stays traceable.
 
 **Results (2026-12-06):** run `full_v2`, published as the release
-[`data-full_v2`](https://github.com/pranavkumaarofficial/cs589-project/releases/tag/data-full_v2)
+[`data-full_v2`](https://github.com/pranavkumaarofficial/sqlgate/releases/tag/data-full_v2)
 (see [Get the generated queries](#2-pipeline-steps)).
 
 | Check | Result |
@@ -1172,7 +1172,7 @@ over the target every time. Two thresholds, each set for 10% on its own, do not 
   features, come from the same laptop for every model.
 
 **Reproduce.** The generations, executions and feature tables of every run are in the release
-[`data-model-sweep`](https://github.com/pranavkumaarofficial/cs589-project/releases/tag/data-model-sweep), one
+[`data-model-sweep`](https://github.com/pranavkumaarofficial/sqlgate/releases/tag/data-model-sweep), one
 zip per model. To skip generation, download a run and start at step 2 below (it also needs `exec-full_v2` for the
 reference answers and folds):
 
