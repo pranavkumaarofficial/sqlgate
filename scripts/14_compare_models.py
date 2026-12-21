@@ -80,7 +80,7 @@ def main() -> int:
     pct = lambda v: "" if pd.isna(v) else f"{100 * v:.1f}%"  # noqa: E731
     num = lambda v: "" if pd.isna(v) else f"{v:.3f}"  # noqa: E731
     money = lambda v: "" if pd.isna(v) else f"${v:.2f}"  # noqa: E731
-    lines = ["| Model | Size | Greedy | Majority of 5 | Any of 5 | ROC-AUC (RF) | Agreement alone | "
+    lines = ["| Model | Size | Greedy | Majority vote | Any sample correct | ROC-AUC (RF) | Agreement alone | "
              "Served at 10% target | Error | DBs over | Served at 5% target | Error | Est. cost |",
              "|" + "---|" * 13]
     for _, r in df.iterrows():

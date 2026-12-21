@@ -15,6 +15,9 @@ A repair agent for the withheld questions is built but has not been evaluated.
 The language model is used as-is (never trained). The ML part of the project is the classifier that
 predicts correctness.
 
+After the course, the same pipeline was rerun with 8 open-weight models from 4.7B to 763B parameters
+([Step 12](#step-12--model-sweep-eight-open-weight-models)).
+
 ## Try it
 
 Python 3.10 or newer. No GPU, no dataset download, about 1 MB of bundled data.
@@ -71,7 +74,20 @@ GPU, and that is not wired to the command line.
 - **10% is a target, not a guarantee.** Error was above it on 5 of the 11 databases.
 - **SQLGate is cautious.** It also withholds many correct answers.
 - **Results move by about two points between runs**, because query run times are features.
-- **One model, one benchmark.** Other language models and databases outside BIRD have not been tested.
+- **One benchmark.** Databases outside BIRD have not been tested.
+
+**Model sweep (Step 12).** Same questions, settings and protocol, with newer open-weight models:
+
+| | Accuracy (majority vote) | Answered at the 10% target | Error of those |
+|---|---|---|---|
+| Qwen2.5-Coder-7B (course run) | 53.6% | 31.0% | 10.5% |
+| Qwen3.8-27B | 65.1% | 31.0% | 10.7% |
+| Qwen3.6-35B-A3B (3B active) | 62.8% | 34.7% | 10.1% |
+| Qwen3.6-35B-A3B + Qwen3.8-27B, 10 samples pooled | 65.3% | 46.5% | 10.2% |
+
+Accuracy stops rising at about 65%: a 27B model matches a 403B one. Larger models also become harder to
+gate, because their samples agree even when they are wrong. Error was above 10% on 5 of the 11 databases
+for the pooled pair.
 
 ---
 
@@ -189,6 +205,7 @@ flowchart TD
 | 7b | Extra experiment (E6): the classifier picks which query to serve | ✅ Done |
 | 8 | Experiments: E1–E4 and E6 ✅, E5 (repair) not evaluated | 🟡 |
 | 8b–11 | Canonical run, protocol audit, report check | ✅ Done |
+| 12 | Model sweep: 8 open-weight models, pooling, adaptive compute | ✅ Done |
 | 9 | API and dashboard | ⬜ |
 
 ---
@@ -1265,6 +1282,115 @@ the random-forest gate, timing noise alone gave 31.0–33.5% coverage at 9.3–1
 seeds 30.4–31.9% at 9.7–10.5% (`results/canonical/full_v2_facts/sensitivity.csv`). That is enough to account
 for the earlier 30.8% at 9.7%, though the exact cause of that run's difference cannot be confirmed without
 its execution files.
+
+### Step 12 – Model sweep: eight open-weight models
+
+The course run used one 7B model. This step asks whether newer and larger open-weight models give
+better answers, and whether the gate still works for them. Everything except the model is unchanged:
+the same 1,534 questions and prompt, 5 samples at temperature 0.8 plus 1 greedy query, read-only
+execution on the same laptop, the same 75 features, and leave-one-database-out evaluation with the
+serving threshold chosen on the 10 training databases.
+
+**How the queries were generated.** No GPU was available, so the models ran on hosted
+Tinker machines (Thinking Machines), with thinking turned off. Tinker returns token log-probabilities,
+as a local server such as vLLM does, and all eight models have open weights (Apache-2.0, or MIT
+for DeepSeek), so the same setup can be hosted locally. Five models were sampled through the Tinker SDK
+(`--backend tinker-sdk`) and three through its OpenAI-compatible endpoint (`--backend tinker`). The
+API cost of generating all 8 runs was about $29.
+
+| Model | Total parameters | Majority vote | Any sample correct | ROC-AUC (RF) | Agreement alone | Answered at 10% target | Error | Databases over 10% |
+|---|---|---|---|---|---|---|---|---|
+| Qwen2.5-Coder-7B-AWQ (course run) | 7B | 53.6% | 61.7% | 0.882 | 0.772 | 31.0% | 10.5% | 5/11 |
+| Qwen3.5-4B | 4.7B | 50.3% | 58.3% | 0.858 | 0.751 | 15.1% | 11.3% | 7/10 |
+| Qwen3.5-9B | 9.7B | 54.4% | 63.2% | 0.864 | 0.757 | 29.6% | 10.1% | 6/11 |
+| Qwen3.8-27B | 27.8B | 65.1% | 71.6% | 0.827 | 0.715 | 31.0% | 10.7% | 6/11 |
+| Qwen3.6-35B-A3B | 36.0B, 3B active | 62.8% | 70.1% | 0.845 | 0.740 | 34.7% | 10.1% | 5/11 |
+| Qwen4-35B-A3B | 56.8B, 3B active | 63.9% | 69.9% | 0.823 | 0.693 | 26.8% | 10.9% | 7/11 |
+| gpt-oss-120b | 116.8B | 53.5% | 57.1% | 0.845 | 0.652 | 13.5% | 9.7% | 3/11 |
+| Qwen3.5-397B-A17B | 403B, 17B active | 65.1% | 68.6% | 0.794 | 0.613 | 13.5% | 16.4% | 6/11 |
+| DeepSeek-V4.1-Flash-1017 | 763B | 63.7% | 68.8% | 0.825 | 0.652 | 30.1% | 11.3% | 6/11 |
+| **Qwen3.6-35B-A3B + Qwen3.8-27B, pooled (10 samples)** | | 65.3% | 75.6% | 0.849 | 0.787 | **46.5%** | 10.2% | 5/11 |
+
+Qwen3.5-4B counts 10 databases because the gate served nothing on student_club. The full
+table, with greedy accuracy, the 5% target and the cost per model, is in `results/models/comparison.md`.
+
+**What the sweep shows**
+
+1. **Accuracy stops rising at about 65%.** Qwen3.8-27B matches Qwen3.5-397B, a model about 15 times larger.
+2. **Larger models are harder to gate.** Their 5 samples agree more often when they are wrong: with
+   Qwen3.5-397B, 1,228 questions have all 5 samples agreeing, and 25% of those answers are wrong. For the
+   7B course model it is 667 questions and 20.5%. Agreement alone ranks answers worse as the model grows
+   (ROC-AUC 0.772 down to 0.613). The learned gate is better than agreement alone for every model.
+3. **The threshold does not carry over for the largest model.** For Qwen3.5-397B the gate predicts 88.5%
+   correct among the answers it serves, but only 83.6% are correct: 16.4% error against the 10% target.
+   The worst databases are thrombosis_prediction (32%), financial (25%), formula_1 and toxicology (20%).
+4. **Pooling two mid-size models helps the gate most.** Pooled, the 10 samples of Qwen3.6-35B-A3B and
+   Qwen3.8-27B let the gate answer 46.5% of questions at 10.2% error, against 34.7% for the better of the
+   two alone. Agreement between two different models is a stronger signal than agreement within one.
+   The cost is twice the samples, and error is still above 10% on 5 databases, worst on financial (26.7%).
+
+**The classifier picks the query (E6, as in Step 7b)**
+
+| Run | Selection accuracy (LR) | Majority vote | Answered at 10% target | Error |
+|---|---|---|---|---|
+| Qwen2.5-Coder-7B (course run) | 56.8% | 53.6% | 27.7% | 10.4% |
+| Qwen3.6-35B-A3B | 64.3% | 62.8% | 33.3% | 10.2% |
+| Qwen3.8-27B | 66.6% | 65.1% | 34.6% | 9.8% |
+| Pooled pair | 66.7% | 65.3% | 46.1% | 10.3% |
+
+Choosing the query with the classifier adds 1–3 points over majority vote. On the pooled run it changes
+115 answers: 28 wrong to right, 7 right to wrong. Pooling does not add accuracy over Qwen3.8-27B alone.
+
+**Voting across all models.** Pooling the samples of all 8 new models (40 per question) gives 65.9% by
+majority vote, although at least one sample is correct for 82.3% of questions. The three largest
+models together give 64.9% (76.4% with a correct sample). The vote cannot find the correct minority
+answers (`results/models/cross_model_vote.csv`).
+
+**Adaptive compute: a negative result.** A first gate looks only at the greedy query and serves it if
+it is confident enough; otherwise the 5 samples are generated and the usual gate decides. Its threshold
+is chosen for the same 10% target.
+
+| Run | Always 6 queries: answered / error | Adaptive: answered / error | Queries | Tokens saved | Databases over 10% |
+|---|---|---|---|---|---|
+| Qwen2.5-Coder-7B (course run) | 31.0% / 10.5% | 35.3% / 11.8% | 7,294 of 9,204 | 12% | 6/11 |
+| Qwen3.8-27B | 31.0% / 10.7% | 34.2% / 11.4% | 7,589 of 9,204 | 10% | 7/11 |
+| Qwen3.6-35B-A3B | 34.7% / 10.1% | 36.7% / 11.2% | 7,774 of 9,204 | 9% | 5/11 |
+
+It saves about a tenth of the generated tokens and answers a few more questions, but its error goes
+over the target every time. Two thresholds, each set for 10% on its own, do not give 10% together.
+
+**Caveats**
+
+- **The pool was chosen after the sweep:** the two best models that can run on one machine. It was fixed
+  before the pooled run, but the choice used the sweep's results, so its gain may be slightly optimistic.
+- **The confidence features differ from the course run.** New runs use the log-probabilities of the SQL
+  tokens only. The course run's tokens could not be matched to its text, so it used all tokens.
+- **Log-probabilities come from Tinker.** For the three endpoint models the tokens of 6–8 replies per run
+  could not be joined back to the text; these are counted in `usage.jsonl` and kept.
+- **One run per model.** Step 8 found that coverage and error move by about two points between runs.
+- **Generation was hosted.** Speed and memory on local hardware were not measured. Run times, which are
+  features, come from the same laptop for every model.
+
+**Reproduce.** Generation needs a Tinker API key in `TINKER_API_KEY`, and the SDK needs Python 3.11 or
+newer (`pip install tinker jinja2`). Everything after generation runs on a laptop.
+
+```bash
+# 1. generate (hosted): SDK models, or endpoint models with --backend tinker and a :serving model id
+python scripts/04_generate_candidates.py --backend tinker-sdk --model Qwen/Qwen3.6-35B-A3B --run-name qwen36_35b_a3b
+# 2. execute, extract features, train, gate, E6; skips finished steps, so it can be restarted
+python scripts/13_model_pipeline.py --run qwen36_35b_a3b --stage execute
+python scripts/13_model_pipeline.py --run qwen36_35b_a3b --stage train --n-jobs 4
+python scripts/13_model_pipeline.py --run qwen36_35b_a3b --stage extra
+# 3. pool two runs (nothing is generated or executed again), then run step 2 on the pool
+python scripts/17_pool_runs.py --name pool_q36_q38 --runs qwen36_35b_a3b qwen38_27b
+# 4. compare, vote across models, adaptive compute
+python scripts/14_compare_models.py
+python scripts/15_cross_model_vote.py
+python scripts/16_adaptive_compute.py --run qwen36_35b_a3b
+```
+
+`13_model_pipeline.py` logs each step to `results/models/<run>/pipeline.log`. Training a pooled run takes
+about an hour on a laptop CPU.
 
 ---
 

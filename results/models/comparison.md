@@ -1,4 +1,4 @@
-| Model | Size | Greedy | Majority of 5 | Any of 5 | ROC-AUC (RF) | Agreement alone | Served at 10% target | Error | DBs over | Served at 5% target | Error | Est. cost |
+| Model | Size | Greedy | Majority vote | Any sample correct | ROC-AUC (RF) | Agreement alone | Served at 10% target | Error | DBs over | Served at 5% target | Error | Est. cost |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|
 | Qwen2.5-Coder-7B-Instruct-AWQ (course run, T4 GPU) | 7B | 50.8% | 53.6% | 61.7% | 0.882 | 0.772 | 31.0% | 10.5% | 5/11 | 6.6% | 4.0% |  |
 | Qwen3.5-4B | 4.7B | 46.2% | 50.3% | 58.3% | 0.858 | 0.751 | 15.1% | 11.3% | 7/10 | 2.7% | 12.2% | $0.83 |

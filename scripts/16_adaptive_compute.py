@@ -73,15 +73,16 @@ def main() -> int:
     d["tokens_adaptive"] = [tok1[q] + (0 if s else tok5[q]) for q, s in zip(d.question_id, d.stage1_serve)]
     d["tokens_always6"] = [tok1[q] + tok5[q] for q in d.question_id]
 
-    def summary(serve: pd.Series, correct: pd.Series, tokens: pd.Series) -> dict:
-        n = len(d)
+    def summary(serve: pd.Series, correct: pd.Series, tokens: pd.Series, queries: int) -> dict:
         return {"coverage": serve.mean(), "served_error": 1 - correct[serve].mean(), "answered": int(serve.sum()),
                 "wrong": int((serve & (correct == 0)).sum()), "generated_tokens": int(tokens.sum()),
-                "queries_generated": int(n + 5 * (~d.stage1_serve).sum()) if tokens is d.tokens_adaptive else 6 * n}
+                "queries_generated": queries}
 
-    res = {"always_6_queries": summary(d.gate_serve, d.label, d.tokens_always6),
-           "adaptive": summary(d.serve, d.correct_if_served, d.tokens_adaptive),
-           "stage1_only_greedy": summary(d.stage1_serve, d.greedy_label, pd.Series([tok1[q] for q in d.question_id]))}
+    n = len(d)
+    res = {"always_6_queries": summary(d.gate_serve, d.label, d.tokens_always6, 6 * n),
+           "adaptive": summary(d.serve, d.correct_if_served, d.tokens_adaptive, int(n + 5 * (~d.stage1_serve).sum())),
+           "stage1_only_greedy": summary(d.stage1_serve, d.greedy_label,
+                                         pd.Series([tok1[q] for q in d.question_id]), n)}
     res["stage1_served_share"] = float(d.stage1_serve.mean())
     res["token_saving"] = 1 - res["adaptive"]["generated_tokens"] / res["always_6_queries"]["generated_tokens"]
     per_db = d.groupby("db_id").apply(lambda x: pd.Series({

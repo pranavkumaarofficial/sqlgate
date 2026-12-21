@@ -21,7 +21,7 @@
     "answered": 323,
     "wrong": 36,
     "generated_tokens": 114415,
-    "queries_generated": 9204
+    "queries_generated": 1534
   },
   "stage1_served_share": 0.2105606258148631,
   "token_saving": 0.10441797729933322,
