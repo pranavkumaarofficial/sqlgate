@@ -1,0 +1,20 @@
+cff-version: 1.2.0
+message: "If you use SQLGate or its data, please cite it as below."
+title: "SQLGate: Selective Answering for Local Text-to-SQL"
+type: software
+authors:
+  - given-names: Shamitha Theertha
+    family-names: Prasanna
+  - given-names: Nitish
+    family-names: Rathore
+  - given-names: Pranav
+    family-names: Kumaar
+license: MIT
+repository-code: "https://github.com/pranavkumaarofficial/sqlgate"
+date-released: 2026-12-21
+keywords:
+  - text-to-sql
+  - selective prediction
+  - uncertainty estimation
+  - calibration
+  - BIRD

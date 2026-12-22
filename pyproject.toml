@@ -5,10 +5,23 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sqlgate"
 version = "0.1.0"
-description = "A reliability-aware agentic text-to-SQL system (COMPSCI 589)"
+description = "A reliability gate for local text-to-SQL: a classifier predicts when a language model's SQL answer can be trusted"
 readme = "README.md"
 license = { text = "MIT (code); CC BY-SA 4.0 (bundled demo data)" }
 requires-python = ">=3.10"
+authors = [
+    { name = "Shamitha Theertha Prasanna" },
+    { name = "Nitish Rathore" },
+    { name = "Pranav Kumaar" },
+]
+keywords = ["text-to-sql", "llm", "selective-prediction", "uncertainty", "calibration", "bird-benchmark"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: MIT License",
+    "Intended Audience :: Science/Research",
+    "Topic :: Scientific/Engineering :: Artificial Intelligence",
+    "Topic :: Database",
+]
 dependencies = [
     "numpy",
     "pandas",
@@ -24,8 +37,12 @@ dependencies = [
 [project.optional-dependencies]
 # Language-model generation (Colab GPU). vLLM brings its own torch.
 llm = ["vllm"]
-app = ["fastapi", "uvicorn", "streamlit"]
 dev = ["pytest", "jupyter", "tokenizers"]
+
+[project.urls]
+Homepage = "https://github.com/pranavkumaarofficial/sqlgate"
+Documentation = "https://github.com/pranavkumaarofficial/sqlgate/blob/main/docs/REPRODUCTION.md"
+Issues = "https://github.com/pranavkumaarofficial/sqlgate/issues"
 
 [project.scripts]
 sqlgate = "sqlgate.cli:main"
